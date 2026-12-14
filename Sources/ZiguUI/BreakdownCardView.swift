@@ -23,15 +23,13 @@ public final class BreakdownGeometryCache: ObservableObject {
     public static let shared = BreakdownGeometryCache()
     @Published public var stepCenters: [Int: CGPoint] = [:]
     @Published public var glyphCenter: CGPoint = .zero
-    @Published public var inspectedStepIndex: Int? = nil
     public init() {}
 }
 
 /// 单列随行拆字卡（390 pt）：
-/// - 移除右侧常驻 QWERTY 键盘，将视觉重心聚焦于「76×76 定格拆字舞台 → 步骤卡片 → 按需五键分区条」；
-/// - 拆字动效（0.82s）拆开并定格保留偏旁，光点按步骤序号飞向下方对应卡片并点亮；
-/// - 步骤卡采用「码元 + 字母」顺序（看部件→想按键），识别码明确展示结构与末笔说明，未审核字不伪造拆分；
-/// - 点击任意非识别码步骤卡片时，在下方按需展开真实 QWERTY 空间序的 5 键同区对照条。
+/// - 聚焦「76×76 定格拆字舞台 → 步骤卡片（码元 + 字母 + 去重同键字根家族）」；
+/// - 已核对字拆开并定格保留真实偏旁/笔画，光点按步骤序号飞向下方对应卡片并点亮；
+/// - 未核对生僻字安静展示原字与编码，绝不把英文字母从汉字里炸出来。
 public struct BreakdownCardView: View {
     private static let strokeLibrary: [String: CharacterStrokeData] = StrokeDataStore.loadBundledDemo()
     private static let stageSpace = "ziguBreakdownCardStage"
@@ -75,11 +73,6 @@ public struct BreakdownCardView: View {
         self.geometry = geometry
     }
 
-    private var isPracticeMode: Bool {
-        if case .wubiPractice = mode { return true }
-        return false
-    }
-
     private var practiceTypedCount: Int {
         if case .wubiPractice(_, let typed, _) = mode {
             return typed.count
@@ -98,24 +91,14 @@ public struct BreakdownCardView: View {
         Self.strokeLibrary[entry.char]
     }
 
-    private var inspectedStep: WubiKeyStep? {
-        guard !isPracticeMode,
-              let idx = geometry.inspectedStepIndex,
-              entry.steps.indices.contains(idx),
-              !entry.steps[idx].isRecognitionCode else {
-            return nil
-        }
-        return entry.steps[idx]
-    }
-
-    private var firstInspectableStepIndex: Int? {
-        entry.steps.firstIndex(where: { !$0.isRecognitionCode })
+    private var canAnimateDecomposition: Bool {
+        strokeData != nil || entry.isVerified
     }
 
     public var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
             let elapsed = timeline.date.timeIntervalSince(motionStart)
-            let progress: Double = (elapsed < 0 || elapsed >= Self.motionDuration)
+            let progress: Double = (!canAnimateDecomposition || elapsed < 0 || elapsed >= Self.motionDuration)
                 ? 1.0
                 : min(1.0, elapsed / Self.motionDuration)
             cardContent(progress: progress)
@@ -131,18 +114,6 @@ public struct BreakdownCardView: View {
                 geometry.glyphCenter = center
             }
         }
-        .onChange(of: entry.char) { _, _ in
-            if geometry.inspectedStepIndex != nil {
-                geometry.inspectedStepIndex = nil
-                onLayoutChange?()
-            }
-        }
-        .onChange(of: isPracticeMode) { _, practicing in
-            if practicing && geometry.inspectedStepIndex != nil {
-                geometry.inspectedStepIndex = nil
-                onLayoutChange?()
-            }
-        }
     }
 
     private func cardContent(progress t: Double) -> some View {
@@ -150,10 +121,6 @@ public struct BreakdownCardView: View {
             VStack(alignment: .leading, spacing: 10) {
                 topHeaderRow(progress: t)
                 stepCardsRow(progress: t)
-
-                if let step = inspectedStep {
-                    zoneContrastStripView(for: step)
-                }
 
                 if !entry.skipped.isEmpty {
                     skippedRow
@@ -175,7 +142,7 @@ public struct BreakdownCardView: View {
             .padding(.vertical, 10)
             .frame(width: Self.cardWidth, alignment: .leading)
 
-            if t < 1.0 {
+            if canAnimateDecomposition && t < 1.0 {
                 flyingStepSparksOverlay(progress: t)
                     .allowsHitTesting(false)
             }
@@ -187,12 +154,14 @@ public struct BreakdownCardView: View {
     private func topHeaderRow(progress t: Double) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Button {
-                onReplayMotion?()
+                if canAnimateDecomposition {
+                    onReplayMotion?()
+                }
             } label: {
                 glyphStageBox(progress: t)
             }
             .buttonStyle(.plain)
-            .help("点击重播拆字动效（或按 0 键）")
+            .help(canAnimateDecomposition ? "点击重播拆字动效（或按 0 键）" : "待核对拆分的字")
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -248,7 +217,7 @@ public struct BreakdownCardView: View {
         }
     }
 
-    // MARK: - Step Cards Row (Radical -> Key + De-duplicated Family / Recognition Reason)
+    // MARK: - Step Cards Row (Pure Display: Radical -> Key + De-duplicated Family / Recognition Reason)
 
     private func stepCardsRow(progress t: Double) -> some View {
         HStack(spacing: 6) {
@@ -262,84 +231,72 @@ public struct BreakdownCardView: View {
     private func stepCard(index: Int, step: WubiKeyStep, progress t: Double) -> some View {
         let isDone = index < practiceTypedCount
         let isNext = activeStepIndex == index
-        let isInspected = !isPracticeMode && geometry.inspectedStepIndex == index
         let fireStart = flightStartTime(forStep: index)
         let fireEnd = landingTime(forStep: index)
-        let revealT = t >= 1.0 ? 1.0 : easeOutQuart(clamp01((t - (fireStart - 0.12)) / 0.16))
-        let isImpacting = t < 1.0 && t >= fireEnd - 0.05 && t <= fireEnd + 0.14
-        let canInspect = !isPracticeMode && !step.isRecognitionCode
+        let revealT = (!canAnimateDecomposition || t >= 1.0)
+            ? 1.0
+            : easeOutQuart(clamp01((t - (fireStart - 0.12)) / 0.16))
+        let isImpacting = canAnimateDecomposition && t < 1.0 && t >= fireEnd - 0.05 && t <= fireEnd + 0.14
 
-        Button {
-            guard canInspect else { return }
-            if geometry.inspectedStepIndex == index {
-                geometry.inspectedStepIndex = nil
-            } else {
-                geometry.inspectedStepIndex = index
-            }
-            onLayoutChange?()
-        } label: {
-            VStack(spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    if entry.isVerified {
-                        Text(step.isRecognitionCode ? "识" : step.root)
-                            .font(.system(size: 15, weight: .bold))
-                    }
-                    Text(step.key)
-                        .font(.system(size: entry.isVerified ? 13.5 : 14.5, weight: .bold, design: .monospaced))
+        VStack(spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if entry.isVerified {
+                    Text(step.isRecognitionCode ? "识" : step.root)
+                        .font(.system(size: 15, weight: .bold))
                 }
-                .foregroundStyle(isDone ? .white : step.zone.tintColor)
+                Text(step.key)
+                    .font(.system(size: entry.isVerified ? 13.5 : 14.5, weight: .bold, design: .monospaced))
+            }
+            .foregroundStyle(isDone ? .white : step.zone.tintColor)
 
-                Text(stepSubtitle(for: step))
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(
-                        isDone
-                            ? Color.white.opacity(0.92)
-                            : (step.isRecognitionCode || !entry.isVerified
-                                ? Color.secondary
-                                : step.zone.tintColor.opacity(0.86))
-                    )
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.88)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(
-                        isDone
-                            ? Color.green.opacity(0.86)
-                            : step.zone.tintColor.opacity((isNext || isImpacting || isInspected) ? 0.18 : 0.08)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        isDone
-                            ? Color.green
-                            : step.zone.tintColor.opacity((isNext || isImpacting || isInspected) ? 0.85 : 0.28),
-                        style: step.isRecognitionCode
-                            ? StrokeStyle(lineWidth: (isNext || isImpacting) ? 1.4 : 0.85, dash: [3.5, 2.5])
-                            : StrokeStyle(lineWidth: (isNext || isImpacting || isInspected) ? 1.5 : 0.85)
-                    )
-            )
-            .scaleEffect(isImpacting ? 1.03 : 1.0)
-            .offset(y: lerp(3.0, 0, CGFloat(revealT)))
-            .opacity(lerp(0.35, 1.0, CGFloat(revealT)))
-            .background(
-                GeometryReader { geo in
-                    let frame = geo.frame(in: .named(Self.stageSpace))
-                    Color.clear.preference(
-                        key: StepCardCentersPreferenceKey.self,
-                        value: [index: CGPoint(x: frame.midX, y: frame.midY)]
-                    )
-                }
-            )
+            Text(stepSubtitle(for: step))
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(
+                    isDone
+                        ? Color.white.opacity(0.92)
+                        : (step.isRecognitionCode || !entry.isVerified
+                            ? Color.secondary
+                            : step.zone.tintColor.opacity(0.86))
+                )
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.88)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.plain)
-        .help(canInspect ? "点击查看 \(step.key) 键所在的五键分区" : "末笔识别码")
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, minHeight: 52)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(
+                    isDone
+                        ? Color.green.opacity(0.86)
+                        : step.zone.tintColor.opacity((isNext || isImpacting) ? 0.18 : 0.08)
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(
+                    isDone
+                        ? Color.green
+                        : step.zone.tintColor.opacity((isNext || isImpacting) ? 0.85 : 0.28),
+                    style: step.isRecognitionCode
+                        ? StrokeStyle(lineWidth: (isNext || isImpacting) ? 1.4 : 0.85, dash: [3.5, 2.5])
+                        : StrokeStyle(lineWidth: (isNext || isImpacting) ? 1.5 : 0.85)
+                )
+        )
+        .scaleEffect(isImpacting ? 1.03 : 1.0)
+        .offset(y: lerp(3.0, 0, CGFloat(revealT)))
+        .opacity(lerp(0.35, 1.0, CGFloat(revealT)))
+        .background(
+            GeometryReader { geo in
+                let frame = geo.frame(in: .named(Self.stageSpace))
+                Color.clear.preference(
+                    key: StepCardCentersPreferenceKey.self,
+                    value: [index: CGPoint(x: frame.midX, y: frame.midY)]
+                )
+            }
+        )
     }
 
     private func stepSubtitle(for step: WubiKeyStep) -> String {
@@ -347,77 +304,10 @@ public struct BreakdownCardView: View {
             return WubiKeyGuide98.recognitionSummary(for: step.key)
         }
         guard entry.isVerified else {
-            return "同键参考"
+            let anchor = WubiKeyGuide98.anchorGlyph(for: step.key) ?? step.key
+            return "\(step.zone.shortName)区 · \(anchor)键"
         }
         return WubiKeyGuide98.otherFamilyGlyphs(for: step.key, excluding: step.root, limit: 4)
-    }
-
-    // MARK: - On-Demand 5-Key Zone Contrast Strip (QWERTY Spatial Order)
-
-    private func zoneContrastStripView(for step: WubiKeyStep) -> some View {
-        let zone = step.zone
-        let spatialKeys = WubiKeyGuide98.qwertySpatialKeys(for: zone)
-
-        return HStack(spacing: 6) {
-            HStack(spacing: 3) {
-                Text(zone.strokeSymbol)
-                    .font(.system(size: 11, weight: .bold))
-                Text("\(zone.shortName)区")
-                    .font(.system(size: 10.5, weight: .semibold))
-            }
-            .foregroundStyle(zone.tintColor)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(zone.tintColor.opacity(0.14))
-            )
-
-            HStack(spacing: 4) {
-                ForEach(spatialKeys, id: \.self) { key in
-                    let isTarget = key == step.key
-                    let anchor = WubiKeyGuide98.anchorGlyph(for: key) ?? ""
-                    let showDropArrow = (zone == .shu && key == "M")
-
-                    HStack(spacing: 2) {
-                        if showDropArrow {
-                            Text("↘")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(isTarget ? Color.white.opacity(0.85) : Color.secondary)
-                        }
-                        Text(key)
-                            .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        Text(anchor)
-                            .font(.system(size: 11.5, weight: isTarget ? .bold : .medium))
-                    }
-                    .foregroundStyle(isTarget ? .white : .primary.opacity(0.85))
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 3.5)
-                    .frame(maxWidth: .infinity)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                            .fill(isTarget ? zone.tintColor : Color.primary.opacity(0.055))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                            .strokeBorder(
-                                isTarget ? zone.tintColor : Color.primary.opacity(0.08),
-                                lineWidth: 0.75
-                            )
-                    )
-                }
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(zone.tintColor.opacity(0.06))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(zone.tintColor.opacity(0.22), lineWidth: 0.75)
-        )
     }
 
     // MARK: - Skipped Row & Footer Actions
@@ -446,35 +336,17 @@ public struct BreakdownCardView: View {
 
     private var footerActionRow: some View {
         HStack(spacing: 8) {
-            Button {
-                onReplayMotion?()
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 9.5, weight: .semibold))
-                    Text("0 重播")
-                        .font(.system(size: 10.5, weight: .medium))
-                }
-                .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-
-            if let firstIdx = firstInspectableStepIndex {
+            if canAnimateDecomposition {
                 Button {
-                    if geometry.inspectedStepIndex != nil {
-                        geometry.inspectedStepIndex = nil
-                    } else {
-                        geometry.inspectedStepIndex = firstIdx
-                    }
-                    onLayoutChange?()
+                    onReplayMotion?()
                 } label: {
                     HStack(spacing: 3) {
-                        Image(systemName: geometry.inspectedStepIndex != nil ? "chevron.up" : "square.grid.3x1.below.line.grid.1x2")
+                        Image(systemName: "arrow.counterclockwise")
                             .font(.system(size: 9.5, weight: .semibold))
-                        Text(geometry.inspectedStepIndex != nil ? "收起分区" : "查看分区")
+                        Text("0 重播")
                             .font(.system(size: 10.5, weight: .medium))
                     }
-                    .foregroundStyle(geometry.inspectedStepIndex != nil ? Color.accentColor : .secondary)
+                    .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
             }
@@ -511,7 +383,7 @@ public struct BreakdownCardView: View {
         }
     }
 
-    // MARK: - 76×76 Glyph Decomposition Stage (Split & Hold)
+    // MARK: - 76×76 Glyph Decomposition Stage (Split & Hold for Verified; Static Char for Unverified)
 
     @ViewBuilder
     private func glyphStageBox(progress t: Double) -> some View {
@@ -528,15 +400,22 @@ public struct BreakdownCardView: View {
             if let strokeData {
                 vectorGlyphStage(strokeData: strokeData, progress: t, size: boxSize - 12)
                     .frame(width: boxSize, height: boxSize)
-            } else {
+            } else if entry.isVerified {
                 radicalExplosionStage(progress: t, size: boxSize)
+                    .frame(width: boxSize, height: boxSize)
+            } else {
+                Text(entry.char)
+                    .font(.system(size: 40, weight: .medium))
+                    .foregroundStyle(.primary.opacity(0.9))
                     .frame(width: boxSize, height: boxSize)
             }
 
-            Image(systemName: "arrow.counterclockwise")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(.secondary.opacity(0.6))
-                .padding(4)
+            if canAnimateDecomposition {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.secondary.opacity(0.6))
+                    .padding(4)
+            }
         }
         .frame(width: boxSize, height: boxSize)
         .background(
@@ -567,13 +446,12 @@ public struct BreakdownCardView: View {
                 ForEach(Array(entry.steps.enumerated()), id: \.offset) { idx, step in
                     let targetOffset = radicalSlotOffset(index: idx, total: entry.steps.count)
                     let flightStart = flightStartTime(forStep: idx)
-                    let isEmphasized = (!isSettled && t >= flightStart && t < landingTime(forStep: idx))
-                        || (!isPracticeMode && geometry.inspectedStepIndex == idx)
+                    let isEmphasized = !isSettled && t >= flightStart && t < landingTime(forStep: idx)
                     let partOpacity: Double = isSettled ? 0.97 : Double(min(1.0, activeSplit * 1.15))
 
-                    let glyphText = entry.isVerified ? (step.isRecognitionCode ? "识" : step.root) : step.key
+                    let glyphText = step.isRecognitionCode ? "识" : step.root
                     Text(glyphText)
-                        .font(.system(size: (entry.isVerified && !step.isRecognitionCode) ? 19 : 14, weight: .semibold, design: entry.isVerified ? .default : .monospaced))
+                        .font(.system(size: step.isRecognitionCode ? 14 : 19, weight: .semibold))
                         .foregroundStyle(step.zone.tintColor)
                         .offset(
                             x: targetOffset.width * activeSplit,
@@ -641,7 +519,6 @@ public struct BreakdownCardView: View {
                     let paths = cluster.indices.compactMap { $0 < strokeData.strokes.count ? strokeData.strokes[$0] : nil }
                     if !paths.isEmpty {
                         let offset = splitOffset(for: cluster, magnitude: 9.5 * spreadFactor)
-                        let isInspected = !isPracticeMode && geometry.inspectedStepIndex == idx
                         let strokeColor: Color = colorPhase < 0.08 ? Color.primary : step.zone.tintColor
 
                         HanziStrokeClusterView(
@@ -649,7 +526,6 @@ public struct BreakdownCardView: View {
                             color: strokeColor,
                             size: size
                         )
-                        .scaleEffect(isInspected ? 1.06 : 1.0)
                         .offset(offset)
                     }
                 }

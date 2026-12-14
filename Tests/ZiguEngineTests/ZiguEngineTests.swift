@@ -711,7 +711,25 @@ func singleColumnBreakdownHelpersAndTaRootFix() throws {
 
     let engine = try ZiguEngine.loadBundledDefault()
     let ta = engine.entry(for: "她")
+    #expect(ta?.isVerified == true)
     #expect(ta?.wubiFull == "vbn")
     #expect(ta?.steps.count == 3)
     #expect(ta?.steps[1].root == "也")
+
+    let tian = engine.entry(for: "天")
+    #expect(tian?.isVerified == true)
+    #expect(tian?.wubiFull == "gdi")
+    #expect(tian?.steps.map(\.root) == ["一", "大", "识别码"])
+    #expect(tian?.steps[2].isRecognitionCode == true)
+
+    let wo = engine.entry(for: "我")
+    #expect(wo?.isVerified == true)
+    #expect(wo?.steps.map(\.root) == ["丿", "扌", "㇂", "丶"])
+
+    let men = engine.entry(for: "们")
+    #expect(men?.isVerified == true)
+    #expect(men?.steps.map(\.root) == ["亻", "门", "识别码"])
+
+    let verifiedCount = engine.allEntries.filter(\.isVerified).count
+    #expect(verifiedCount >= 130)
 }
