@@ -26,17 +26,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 final class SandboxViewModel: ObservableObject {
     let engine: ZiguEngine
-    let animationLabModel: SplitAnimationLabModel
     let warmupModel = ZoneWarmupModel()
-    let blindQuizModel = BlindQuizModel()
     let explorerModel = WubiExplorerModel()
 
     @Published var committedText: String = ""
     @Published var statusBanner: String = "默认永远收起 · Tab / ↓ / 查字 统一展开拆字卡 · 点卡片内「跟打」手动练手 · Space 上屏"
     @Published var showWubiMap: Bool = false
-    @Published var showAnimationLab: Bool = false
     @Published var showZoneWarmup: Bool = false
-    @Published var showBlindQuiz: Bool = false
     @Published var showExplorer: Bool = false
 
     private var keyMonitor: Any?
@@ -59,26 +55,11 @@ final class SandboxViewModel: ObservableObject {
                 learningStore: store
             )
         self.engine = loaded
-        self.animationLabModel = SplitAnimationLabModel(entries: loaded.allEntries)
-    }
-
-    func openAnimationLab(for char: String? = nil) {
-        if let char, animationLabModel.sampleEntries.contains(where: { $0.char == char }) {
-            animationLabModel.selectCharacter(char)
-        } else {
-            animationLabModel.replay()
-        }
-        showAnimationLab = true
     }
 
     func openZoneWarmup() {
         warmupModel.reset()
         showZoneWarmup = true
-    }
-
-    func openBlindQuiz() {
-        blindQuizModel.start(history: engine.learningHistory, catalog: engine.teachingCatalog)
-        showBlindQuiz = true
     }
 
     func openWubiMap() {
@@ -122,19 +103,6 @@ final class SandboxViewModel: ObservableObject {
                 return event
             }
 
-            if self.showBlindQuiz {
-                if event.keyCode == 53 {
-                    self.showBlindQuiz = false
-                    return nil
-                }
-                if !self.blindQuizModel.isFinished,
-                   let chars = event.charactersIgnoringModifiers, chars.count == 1, let ch = chars.first, ch.isASCII && ch.isLetter {
-                    self.blindQuizModel.submitKey(ch)
-                    return nil
-                }
-                return event
-            }
-
             if self.showExplorer {
                 if event.keyCode == 53 {
                     self.showExplorer = false
@@ -149,24 +117,6 @@ final class SandboxViewModel: ObservableObject {
                     return nil
                 }
                 return event
-            }
-
-            if self.showAnimationLab {
-                switch event.keyCode {
-                case 53:
-                    self.showAnimationLab = false
-                    return nil
-                case 49:
-                    self.animationLabModel.replay()
-                    return nil
-                default:
-                    if let chars = event.charactersIgnoringModifiers {
-                        if chars == "1" { self.animationLabModel.selectStyle(.arcDrop); return nil }
-                        if chars == "2" { self.animationLabModel.selectStyle(.magneticSnap); return nil }
-                        if chars == "3" { self.animationLabModel.selectStyle(.beamTrace); return nil }
-                    }
-                    return event
-                }
             }
 
             if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
@@ -369,19 +319,9 @@ struct SandboxContentView: View {
                 viewModel.showWubiMap = false
             }
         }
-        .sheet(isPresented: $viewModel.showAnimationLab) {
-            SplitAnimationLabView(model: viewModel.animationLabModel) {
-                viewModel.showAnimationLab = false
-            }
-        }
         .sheet(isPresented: $viewModel.showZoneWarmup) {
             ZoneWarmupView(model: viewModel.warmupModel) {
                 viewModel.showZoneWarmup = false
-            }
-        }
-        .sheet(isPresented: $viewModel.showBlindQuiz) {
-            BlindQuizView(model: viewModel.blindQuizModel) {
-                viewModel.showBlindQuiz = false
             }
         }
         .sheet(isPresented: $viewModel.showExplorer) {

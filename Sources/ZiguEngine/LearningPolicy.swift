@@ -908,68 +908,6 @@ public enum LearningPolicy {
         history.consecutiveDismissals = 0
     }
 
-    /// 生成 Day 14 留出盲测题：从已学根中抽取未展示过拆解的新载字，混合第 1 码与第 2 码。
-    public static func generateBlindQuiz(
-        history: LearningHistory,
-        catalog: TeachingCatalog,
-        limit: Int = 10
-    ) -> [BlindQuizQuestion] {
-        let taughtRootIDs = catalog.roots.map(\.rootID).filter { history.radicals[$0]?.isTaught == true }
-        let targetRoots = taughtRootIDs.isEmpty ? Array(catalog.roots.prefix(5).map(\.rootID)) : taughtRootIDs
-
-        var firstOffsetPool: [BlindQuizQuestion] = []
-        var secondOffsetPool: [BlindQuizQuestion] = []
-        var perRootCount: [String: Int] = [:]
-
-        for rootID in targetRoots {
-            let exposed = history.radicals[rootID]?.exposed ?? []
-            let taughtID = history.radicals[rootID]?.taughtOn
-            let unseen = catalog.schedulableSlots(for: rootID).filter { slot in
-                slot.carrierID != taughtID
-                && !exposed.contains(slot.carrierID)
-                && !history.globallyExposedChars.contains(slot.char)
-            }
-            for slot in unseen {
-                let q = BlindQuizQuestion(
-                    carrierID: slot.carrierID,
-                    char: slot.char,
-                    stepOffset: slot.stepOffset,
-                    expectedKey: slot.key,
-                    rootID: slot.rootID,
-                    rootGlyph: slot.rootGlyph,
-                    positionPhrase: slot.positionPhrase
-                )
-                if slot.stepOffset == 1 {
-                    secondOffsetPool.append(q)
-                } else {
-                    firstOffsetPool.append(q)
-                }
-            }
-        }
-
-        var selected: [BlindQuizQuestion] = []
-        var seenChars = Set<String>()
-
-        func appendFrom(_ pool: [BlindQuizQuestion], maxToAdd: Int) {
-            var added = 0
-            for q in pool {
-                guard selected.count < limit, added < maxToAdd else { break }
-                guard !seenChars.contains(q.char) else { continue }
-                guard (perRootCount[q.rootID] ?? 0) < 2 else { continue }
-                selected.append(q)
-                seenChars.insert(q.char)
-                perRootCount[q.rootID, default: 0] += 1
-                added += 1
-            }
-        }
-
-        // 优先保证至少 4 题考第 2 码，再补第 1 码
-        appendFrom(secondOffsetPool, maxToAdd: min(4, limit / 2))
-        appendFrom(firstOffsetPool, maxToAdd: limit)
-        appendFrom(secondOffsetPool, maxToAdd: limit)
-        return selected
-    }
-
     public static func chunkStorageKey(text: String, slots: [PracticeSlot]) -> String {
         "\(text)#\(slots.map(\.key).joined().lowercased())"
     }
@@ -993,35 +931,3 @@ public enum LearningPolicy {
     }
 }
 
-private extension HintPresentation {
-    init(
-        stage: LearningStage,
-        aidLevel: AidLevel,
-        activeSlotIndex: Int,
-        slotDisplays: [String],
-        headline: String,
-        subline: String?,
-        analogyNote: String?,
-        wrongFeedback: WrongKeyFeedback?,
-        keyboardCue: KeyboardCue,
-        revealedKey: String?,
-        revealedZone: WubiZone?,
-        revealedKeyOrNil: String?,
-        revealedRoot: String?
-    ) {
-        self.init(
-            stage: stage,
-            aidLevel: aidLevel,
-            activeSlotIndex: activeSlotIndex,
-            slotDisplays: slotDisplays,
-            headline: headline,
-            subline: subline,
-            analogyNote: analogyNote,
-            wrongFeedback: wrongFeedback,
-            keyboardCue: keyboardCue,
-            revealedKey: revealedKeyOrNil,
-            revealedZone: revealedZone,
-            revealedRoot: revealedRoot
-        )
-    }
-}

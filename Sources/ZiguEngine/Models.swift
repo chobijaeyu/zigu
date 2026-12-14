@@ -68,15 +68,6 @@ public enum WubiZone: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    public var intuitionHint: String {
-        switch self {
-        case .heng: return "一(G) · 二土(F) · 三大(D) · 木(S) · 工艹(A)"
-        case .shu:  return "目丨(H) · 日刂(J) · 口川(K) · 田车(L) · 山贝骨(M)"
-        case .pie:  return "禾竹(T) · 白扌(R) · 月毛(E) · 人八(W) · 金夕儿(Q)"
-        case .na:   return "一点丶(Y) · 两点冫(U) · 三点氵(I) · 四点灬(O) · 宝盖辶(P)"
-        case .zhe:  return "乙心(N) · 子耳(B) · 女刀(V) · 又马(C) · 纟弓匕(X)"
-        }
-    }
 
     public static func zoneIfValid(for key: String) -> WubiZone? {
         let upper = key.uppercased()
@@ -231,13 +222,11 @@ public struct MasteryRecord: Codable, Equatable, Sendable {
 /// 输入法顶层方案模式：单按 Shift 在「中（五笔拼音混输）↔ 英」之间两态切换。
 public enum InputScheme: String, Codable, CaseIterable, Sendable {
     case pinyin
-    case wubi
     case english
 
     public var shortLabel: String {
         switch self {
         case .pinyin:  return "中"
-        case .wubi:    return "五"
         case .english: return "英"
         }
     }
@@ -245,7 +234,6 @@ public enum InputScheme: String, Codable, CaseIterable, Sendable {
     public var displayName: String {
         switch self {
         case .pinyin:  return "中文 · 混输"
-        case .wubi:    return "98五笔"
         case .english: return "English"
         }
     }
@@ -253,7 +241,6 @@ public enum InputScheme: String, Codable, CaseIterable, Sendable {
     public var next: InputScheme {
         switch self {
         case .pinyin:  return .english
-        case .wubi:    return .english
         case .english: return .pinyin
         }
     }
@@ -364,11 +351,6 @@ public struct CandidateItem: Equatable, Hashable, Identifiable, Sendable {
 
     public var isMultiChar: Bool { entries.count > 1 }
     public var singleEntry: CharacterEntry? { entries.count == 1 ? entries[0] : nil }
-
-    /// 98 五笔 4 码词组编码（如 `自己 -> thnn`、`输入法 -> ltif`）。
-    public var wubiPhraseCode: String? {
-        WubiPhraseCodec.encode(entries: entries)?.code
-    }
 
     /// 98 五笔词组拆分公式（如 `TH·NN`、`L·T·IF`、`W·A·T·C`）。
     public var wubiPhraseFormula: String? {

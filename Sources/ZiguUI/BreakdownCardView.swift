@@ -44,7 +44,6 @@ public struct BreakdownCardView: View {
     public var onReplayMotion: (() -> Void)?
     public var onOpenMap: (() -> Void)?
     public var onStartPractice: (() -> Void)?
-    public var onLayoutChange: (() -> Void)?
     public var practiceButtonTitle: String
 
     @ObservedObject private var geometry: BreakdownGeometryCache
@@ -57,7 +56,6 @@ public struct BreakdownCardView: View {
         onReplayMotion: (() -> Void)? = nil,
         onOpenMap: (() -> Void)? = nil,
         onStartPractice: (() -> Void)? = nil,
-        onLayoutChange: (() -> Void)? = nil,
         practiceButtonTitle: String = "跟打此字",
         geometry: BreakdownGeometryCache = .shared
     ) {
@@ -68,7 +66,6 @@ public struct BreakdownCardView: View {
         self.onReplayMotion = onReplayMotion
         self.onOpenMap = onOpenMap
         self.onStartPractice = onStartPractice
-        self.onLayoutChange = onLayoutChange
         self.practiceButtonTitle = practiceButtonTitle
         self.geometry = geometry
     }

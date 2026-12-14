@@ -8,18 +8,15 @@ public struct CandidatePanelView: View {
     @ObservedObject public var engine: ZiguEngine
     public var onSelectCandidate: (Int) -> Void
     public var onOpenMap: (() -> Void)?
-    public var onPanelSizeChange: (() -> Void)?
 
     public init(
         engine: ZiguEngine,
         onSelectCandidate: @escaping (Int) -> Void = { _ in },
-        onOpenMap: (() -> Void)? = nil,
-        onPanelSizeChange: (() -> Void)? = nil
+        onOpenMap: (() -> Void)? = nil
     ) {
         self.engine = engine
         self.onSelectCandidate = onSelectCandidate
         self.onOpenMap = onOpenMap
-        self.onPanelSizeChange = onPanelSizeChange
     }
 
     private var isSinglePracticeMode: Bool {
@@ -79,7 +76,6 @@ public struct CandidatePanelView: View {
                     onStartPractice: (engine.selectedCandidateItem?.isMultiChar != true || isChunkPracticeAvailable)
                         ? { _ = engine.togglePracticeMode() }
                         : nil,
-                    onLayoutChange: onPanelSizeChange,
                     practiceButtonTitle: isChunkPracticeAvailable ? "跟打词块" : "跟打此字"
                 )
             }
@@ -159,7 +155,7 @@ public struct CandidatePanelView: View {
                     .frame(width: 18, height: 18)
                     .background(
                         RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                            .fill(engine.inputScheme == .wubi ? Color.orange : Color.accentColor)
+                            .fill(Color.accentColor)
                     )
 
                 Text(engine.formattedPreedit)
@@ -248,7 +244,7 @@ public struct CandidatePanelView: View {
                                         .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
                                         .foregroundStyle(isSelected ? .white : .primary)
 
-                                    if engine.inputScheme != .wubi, let badge = item.source.badgeText {
+                                    if let badge = item.source.badgeText {
                                         Text(badge)
                                             .font(.system(size: 8.5, weight: .bold))
                                             .foregroundStyle(isSelected ? Color.accentColor : .white)

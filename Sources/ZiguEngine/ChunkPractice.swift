@@ -486,32 +486,3 @@ public final class TeachingCatalog: Sendable {
     }
 }
 
-/// Day 14 留出盲测题模型（沙盒自测使用）。
-public struct BlindQuizQuestion: Equatable, Hashable, Identifiable, Sendable {
-    public var id: String { "\(char)#\(stepOffset)" }
-    public let carrierID: Int
-    public let char: String
-    public let stepOffset: Int
-    public let expectedKey: String
-    public let rootID: String
-    public let rootGlyph: String
-    public let positionPhrase: String
-
-    public init(
-        carrierID: Int,
-        char: String,
-        stepOffset: Int,
-        expectedKey: String,
-        rootID: String,
-        rootGlyph: String,
-        positionPhrase: String
-    ) {
-        self.carrierID = carrierID
-        self.char = char
-        self.stepOffset = stepOffset
-        self.expectedKey = expectedKey.uppercased()
-        self.rootID = rootID
-        self.rootGlyph = rootGlyph
-        self.positionPhrase = positionPhrase
-    }
-}

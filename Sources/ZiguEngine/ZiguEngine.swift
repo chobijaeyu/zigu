@@ -25,7 +25,6 @@ public final class ZiguEngine: ObservableObject {
 
     @Published public private(set) var buffer: String = ""
     @Published public private(set) var candidateItems: [CandidateItem] = []
-    @Published public private(set) var candidates: [CharacterEntry] = []
     @Published public private(set) var selectedIndex: Int = 0
     @Published public private(set) var focusedCharIndex: Int = 0
     @Published public private(set) var inputScheme: InputScheme = .pinyin
@@ -54,7 +53,6 @@ public final class ZiguEngine: ObservableObject {
                 return buffer
             }
             return PinyinSegmenter.formattedPreedit(for: buffer)
-        case .wubi:    return buffer
         case .english: return buffer
         }
     }
@@ -113,10 +111,6 @@ public final class ZiguEngine: ObservableObject {
         )
     }
 
-    /// 当前是否处于新手静默窗口（连续主动取消两次后静默接下来 10 次完整提交）。
-    public var isRecommendationSilenced: Bool {
-        learningHistory.completeCommitCount < learningHistory.silenceUntilCommit
-    }
 
     public init(
         dataset: WubiSchemaDataset,
@@ -282,67 +276,6 @@ public final class ZiguEngine: ObservableObject {
         switch inputScheme {
         case .english:
             return []
-
-        case .wubi:
-            let wubiHits = (normalized.count <= 4) ? (wubiExactIndex[normalized] ?? []) : []
-            let wubiPhraseHits = (normalized.count == 4) ? (wubiPhraseExactIndex[normalized] ?? []) : []
-            let commonSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) < 3_500 }
-            let rareSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) >= 3_500 }
-
-            for entry in commonSingleChars {
-                appendUnique(
-                    CandidateItem(
-                        text: entry.char,
-                        source: .wubiExact,
-                        entries: [entry],
-                        consumedInputLength: normalized.count,
-                        score: 920_000,
-                        spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                    )
-                )
-            }
-            for phrase in wubiPhraseHits {
-                let entries = resolveEntries(for: phrase.word)
-                appendUnique(
-                    CandidateItem(
-                        text: phrase.word,
-                        source: .wubiExact,
-                        entries: entries,
-                        consumedInputLength: normalized.count,
-                        score: 900_000 + min(phrase.weight, 10_000),
-                        spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
-                    )
-                )
-            }
-            for entry in rareSingleChars {
-                appendUnique(
-                    CandidateItem(
-                        text: entry.char,
-                        source: .wubiExact,
-                        entries: [entry],
-                        consumedInputLength: normalized.count,
-                        score: 850_000,
-                        spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                    )
-                )
-            }
-            if results.count < limit && normalized.count <= 4 {
-                for entry in allEntries where results.count < limit {
-                    if entry.wubiFull.hasPrefix(normalized) || (entry.wubiShort?.hasPrefix(normalized) ?? false) {
-                        appendUnique(
-                            CandidateItem(
-                                text: entry.char,
-                                source: .wubiExact,
-                                entries: [entry],
-                                consumedInputLength: normalized.count,
-                                score: 50,
-                                spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                            )
-                        )
-                    }
-                }
-            }
-            return results
 
         case .pinyin:
             // 1. 收集 98 五笔精确匹配（单字一/二/三/四码 + 4 码词组），用于中英两态下的「五笔拼音混输」
@@ -588,12 +521,6 @@ public final class ZiguEngine: ObservableObject {
         return (inputScheme, raw)
     }
 
-    public func setInputScheme(_ scheme: InputScheme) {
-        if !buffer.isEmpty {
-            resetSession()
-        }
-        inputScheme = scheme
-    }
 
     // MARK: - 键盘事件驱动状态机
 
@@ -1080,12 +1007,6 @@ public final class ZiguEngine: ObservableObject {
         }
     }
 
-    /// 重置本地冷启动学习进度（沙盒设置页或测试用）。
-    public func resetLearningHistory() {
-        learningHistory = LearningHistory()
-        learningStore.clear()
-        refreshChunkRecommendation()
-    }
 
     public func saveLearningHistoryImmediately() {
         learningStore.saveImmediately(learningHistory)
@@ -1309,7 +1230,6 @@ public final class ZiguEngine: ObservableObject {
         compositionGeneration &+= 1
         selectedPracticeSpan = nil
         candidateItems = lookupCandidates(query: buffer)
-        candidates = candidateItems.compactMap { $0.entries.first }
         selectedIndex = 0
         syncFocusedCharForCurrentCandidate()
         refreshChunkRecommendation()
@@ -1385,7 +1305,6 @@ public final class ZiguEngine: ObservableObject {
         compositionGeneration &+= 1
         buffer = ""
         candidateItems = []
-        candidates = []
         selectedIndex = 0
         focusedCharIndex = 0
         selectedPracticeSpan = nil

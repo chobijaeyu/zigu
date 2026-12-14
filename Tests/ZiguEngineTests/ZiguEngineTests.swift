@@ -549,8 +549,6 @@ func wrongKeyDiagnosisTimedAidAndStorePersistence() throws {
 @Test("v1.2 诚实数据契约：我=TRNY、我们=TRWU(门U非立)、未审核字绝不伪造部件、冲突字不调度")
 func v12TruthfulEvidenceAnd98GoldenFacts() throws {
     #expect(WubiKeyGuide98.allKeys.count == 25)
-    #expect(WubiKeyGuide98.zoneContrastStrip(highlighting: "S") == "一G · 土F · 大D · [木S] · 工A")
-    #expect(WubiKeyGuide98.zoneContrastStrip(highlighting: "W") == "禾T · 白R · 月E · [人W] · 金Q")
 
     // 98 五笔易混键位归属核对（避免 86 版混入）
     #expect(WubiKeyGuide98.rationale(for: "E")?.familyLabel.contains("力") == true)
@@ -693,14 +691,8 @@ func unifiedPanelAlwaysCollapsedAndTabNeverHijacksIntoPractice() throws {
     #expect(engine.isCardExpanded == false)
 }
 
-@Test("单列拆字卡支撑契约：QWERTY 空间键序、去重同键家族、识别码结构说明与「她」字根修正")
+@Test("单列拆字卡支撑契约：去重同键家族、识别码结构说明与 3500 常用字核对表")
 func singleColumnBreakdownHelpersAndTaRootFix() throws {
-    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .heng) == ["A", "S", "D", "F", "G"])
-    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .shu) == ["H", "J", "K", "L", "M"])
-    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .pie) == ["Q", "W", "E", "R", "T"])
-    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .na) == ["Y", "U", "I", "O", "P"])
-    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .zhe) == ["X", "C", "V", "B", "N"])
-
     #expect(WubiKeyGuide98.otherFamilyGlyphs(for: "D", excluding: "大") == "三 石 古 厂")
     #expect(WubiKeyGuide98.otherFamilyGlyphs(for: "J", excluding: "日") == "早 虫 刂")
 

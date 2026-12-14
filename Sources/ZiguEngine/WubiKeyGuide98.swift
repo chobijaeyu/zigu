@@ -114,16 +114,6 @@ public enum WubiKeyGuide98 {
         allKeys[key.uppercased()]?.anchorGlyph
     }
 
-    /// 返回指定笔画区的 5 个键（按真实 QWERTY 键盘从左到右空间顺序排列）。
-    public static func qwertySpatialKeys(for zone: WubiZone) -> [String] {
-        switch zone {
-        case .heng: return ["A", "S", "D", "F", "G"]
-        case .shu:  return ["H", "J", "K", "L", "M"]
-        case .pie:  return ["Q", "W", "E", "R", "T"]
-        case .na:   return ["Y", "U", "I", "O", "P"]
-        case .zhe:  return ["X", "C", "V", "B", "N"]
-        }
-    }
 
     /// 返回某键的同键核心字根列表（可排除当前步骤已展示的码元以减少重复）。
     public static func otherFamilyGlyphs(for key: String, excluding currentRoot: String? = nil, limit: Int = 4) -> String {
@@ -158,15 +148,6 @@ public enum WubiKeyGuide98 {
         return "\(structure)·末\(zone.shortName)"
     }
 
-    /// 生成同区 5 键横向对照条（供独立探索器使用）。
-    public static func zoneContrastStrip(highlighting key: String) -> String {
-        let upper = key.uppercased()
-        guard let zone = WubiZone.zoneIfValid(for: upper) else { return "" }
-        return zone.keys.map { k in
-            let glyph = allKeys[k]?.anchorGlyph ?? k
-            return k == upper ? "[\(glyph)\(k)]" : "\(glyph)\(k)"
-        }.joined(separator: " · ")
-    }
 
     /// 严格按 `slot.evidence` 生成诚实说明：未审核部件绝不编造字根名。
     public static func explainSlot(
