@@ -201,16 +201,12 @@ public struct BreakdownCardView: View {
                         }
                         .foregroundStyle(isDone ? .white : step.zone.tintColor)
 
-                        Text(step.zonePositionLabel)
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(isDone ? Color.white.opacity(0.92) : step.zone.tintColor.opacity(0.85))
-
-                        if let note = step.note {
-                            Text(note)
-                                .font(.system(size: 8.5))
-                                .foregroundStyle(isDone ? Color.white.opacity(0.82) : .secondary)
-                                .lineLimit(1)
-                        }
+                        Text(keyFamilySummary(for: step.key))
+                            .font(.system(size: 8.5, weight: .medium))
+                            .foregroundStyle(isDone ? Color.white.opacity(0.92) : step.zone.tintColor.opacity(0.88))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal, 6)
                     .padding(.vertical, 5)
@@ -308,29 +304,26 @@ public struct BreakdownCardView: View {
         )
     }
 
-    /// 通用无边框印刷级偏旁舒展舞台（覆盖全部 20,895 字）：
-    /// 原字轻柔淡化为极浅水印，五区彩色偏旁以平滑曲线从容展开（无弹跳碰撞、无杂乱色块底框），再优雅收拢复原。
+    /// 通用无边框印刷级偏旁舒展舞台：光点飞向右侧键位后，拆开的偏旁部首定格留在原地供随时细看。
     @ViewBuilder
     private func radicalExplosionStage(progress t: Double, size: CGFloat) -> some View {
         let isSettled = t >= 1.0
-        let splitOut = isSettled ? 0.0 : easeOutQuart(clamp01((t - 0.02) / 0.22))
-        let reformIn = isSettled ? 1.0 : easeInOutCubic(clamp01((t - 0.80) / 0.20))
-        let activeSplit = CGFloat(splitOut * (1.0 - reformIn))
-        let charOpacity: Double = isSettled ? 1.0 : (1.0 - 0.90 * Double(activeSplit))
+        let splitOut = isSettled ? 1.0 : easeOutQuart(clamp01((t - 0.02) / 0.24))
+        let activeSplit = CGFloat(splitOut)
+        let charOpacity: Double = isSettled ? 0.10 : (1.0 - 0.90 * Double(activeSplit))
 
         ZStack {
             Text(entry.char)
                 .font(.system(size: 31, weight: .medium))
                 .opacity(charOpacity)
-                .scaleEffect(isSettled ? 1.0 : lerp(1.0, 0.92, activeSplit))
+                .scaleEffect(lerp(1.0, 0.92, activeSplit))
 
-            if !isSettled && activeSplit > 0.01 {
+            if activeSplit > 0.01 {
                 ForEach(Array(entry.steps.enumerated()), id: \.offset) { idx, step in
                     let targetOffset = radicalSlotOffset(index: idx, total: entry.steps.count)
                     let flightStart = flightStartTime(forStep: idx)
-                    let isEmphasized = t >= flightStart && t < landingTime(forStep: idx)
-                    let hasLaunched = t >= landingTime(forStep: idx) && t < 0.80
-                    let partOpacity: Double = hasLaunched ? 0.38 : Double(min(1.0, activeSplit * 1.15))
+                    let isEmphasized = !isSettled && t >= flightStart && t < landingTime(forStep: idx)
+                    let partOpacity: Double = isSettled ? 0.96 : Double(min(1.0, activeSplit * 1.15))
 
                     let glyphText = entry.isVerified ? (step.isRecognitionCode ? "识" : step.root) : step.key
                     Text(glyphText)
@@ -340,11 +333,22 @@ public struct BreakdownCardView: View {
                             x: targetOffset.width * activeSplit,
                             y: targetOffset.height * activeSplit
                         )
-                        .scaleEffect(lerp(0.72, isEmphasized ? 1.08 : 1.0, activeSplit))
+                        .scaleEffect(lerp(0.76, isEmphasized ? 1.10 : 1.0, activeSplit))
                         .opacity(partOpacity)
                 }
             }
         }
+    }
+
+    private func keyFamilySummary(for key: String) -> String {
+        guard let raw = WubiKeyGuide98.rationale(for: key)?.familyLabel else {
+            return WubiZone.zone(for: key).shortName
+        }
+        let parts = raw
+            .components(separatedBy: "·")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return parts.prefix(5).joined(separator: " ")
     }
 
     private func radicalSlotOffset(index: Int, total: Int) -> CGSize {
@@ -375,9 +379,8 @@ public struct BreakdownCardView: View {
     private func vectorGlyphStage(strokeData: CharacterStrokeData, progress t: Double, size: CGFloat) -> some View {
         let isSettled = t >= 1.0
         let colorPhase = isSettled ? 1.0 : easeOutQuart(clamp01(t / 0.16))
-        let splitOut = isSettled ? 0.0 : easeOutQuart(clamp01((t - 0.02) / 0.22))
-        let reformIn = isSettled ? 1.0 : easeInOutCubic(clamp01((t - 0.80) / 0.20))
-        let spreadFactor = CGFloat(splitOut * (1.0 - reformIn))
+        let splitOut = isSettled ? 1.0 : easeOutQuart(clamp01((t - 0.02) / 0.24))
+        let spreadFactor = CGFloat(splitOut)
 
         ZStack {
             HanziStrokeClusterView(
@@ -391,7 +394,7 @@ public struct BreakdownCardView: View {
                 let offset = splitOffset(for: cluster, magnitude: 5.5 * spreadFactor)
                 HanziStrokeClusterView(
                     strokePaths: paths,
-                    color: Color.primary.opacity(isSettled ? 0.24 : lerp(0.85, 0.20, CGFloat(colorPhase))),
+                    color: Color.primary.opacity(isSettled ? 0.22 : lerp(0.85, 0.22, CGFloat(colorPhase))),
                     size: size
                 )
                 .offset(x: offset.width, y: offset.height + spreadFactor * 2.5)
@@ -403,8 +406,6 @@ public struct BreakdownCardView: View {
                     let paths = cluster.indices.compactMap { $0 < strokeData.strokes.count ? strokeData.strokes[$0] : nil }
                     if !paths.isEmpty {
                         let offset = splitOffset(for: cluster, magnitude: 7.5 * spreadFactor)
-                        let flightStart = flightStartTime(forStep: idx)
-                        let inFlightDip: Double = (!isSettled && t >= flightStart && t < 0.80) ? 0.45 : 1.0
                         let strokeColor: Color = colorPhase < 0.08 ? Color.primary : step.zone.tintColor
 
                         HanziStrokeClusterView(
@@ -413,7 +414,6 @@ public struct BreakdownCardView: View {
                             size: size
                         )
                         .offset(offset)
-                        .opacity(inFlightDip)
                     }
                 }
             }

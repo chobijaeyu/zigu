@@ -46,10 +46,14 @@ public final class ZiguEngine: ObservableObject {
 
     public static let pageSize: Int = 7
 
-    /// 输入串预览：拼音模式带音节分隔符（如 `shu'ru'fa`），98 五笔模式直接显示编码字母。
+    /// 输入串预览：拼音候选带音节分隔符（如 `shu'ru'fa`），五笔候选或英文直接显示原始字母。
     public var formattedPreedit: String {
         switch inputScheme {
-        case .pinyin:  return PinyinSegmenter.formattedPreedit(for: buffer)
+        case .pinyin:
+            if selectedCandidateItem?.source == .wubiExact {
+                return buffer
+            }
+            return PinyinSegmenter.formattedPreedit(for: buffer)
         case .wubi:    return buffer
         case .english: return buffer
         }
@@ -341,26 +345,88 @@ public final class ZiguEngine: ObservableObject {
             return results
 
         case .pinyin:
+            // 1. 收集 98 五笔精确匹配（单字一/二/三/四码 + 4 码词组），用于中英两态下的「五笔拼音混输」
+            var wubiExactItems: [CandidateItem] = []
+            var seenWubi = Set<String>()
+            if normalized.count <= 4 {
+                let wubiHits = wubiExactIndex[normalized] ?? []
+                let wubiPhraseHits = (normalized.count == 4) ? (wubiPhraseExactIndex[normalized] ?? []) : []
+                let commonSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) < 3_500 }
+                let rareSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) >= 3_500 }
+
+                for entry in commonSingleChars where seenWubi.insert(entry.char).inserted {
+                    wubiExactItems.append(
+                        CandidateItem(
+                            text: entry.char,
+                            source: .wubiExact,
+                            entries: [entry],
+                            consumedInputLength: normalized.count,
+                            score: 920_000,
+                            spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
+                        )
+                    )
+                }
+                for phrase in wubiPhraseHits where seenWubi.insert(phrase.word).inserted {
+                    let entries = resolveEntries(for: phrase.word)
+                    guard !entries.isEmpty else { continue }
+                    wubiExactItems.append(
+                        CandidateItem(
+                            text: phrase.word,
+                            source: .wubiExact,
+                            entries: entries,
+                            consumedInputLength: normalized.count,
+                            score: 900_000 + min(phrase.weight, 10_000),
+                            spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
+                        )
+                    )
+                }
+                for entry in rareSingleChars where seenWubi.insert(entry.char).inserted {
+                    wubiExactItems.append(
+                        CandidateItem(
+                            text: entry.char,
+                            source: .wubiExact,
+                            entries: [entry],
+                            consumedInputLength: normalized.count,
+                            score: 850_000,
+                            spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
+                        )
+                    )
+                }
+            }
+
+            // 2. 收集拼音候选（词组、整句、简拼、单字、前缀补全）
             let tokens = PinyinSegmenter.segment(normalized)
             let allCompletePinyin = !tokens.isEmpty && tokens.allSatisfy(\.isCompleteSyllable)
+            let hasExactPinyinChar = !(pinyinExactIndex[normalized]?.isEmpty ?? true)
+            let exactPhraseMatches: [PhraseEntry] = (tokens.count >= 2 && allCompletePinyin)
+                ? phraseDictionary.exactMatches(for: tokens.map(\.text), limit: 8)
+                : []
+            let hasExactPinyinPhrase = !exactPhraseMatches.isEmpty
+            let isCompletePinyinSentence = (tokens.count >= 2 && allCompletePinyin && normalized.count >= 3)
+            let isClearPinyin = hasExactPinyinChar || hasExactPinyinPhrase || isCompletePinyinSentence
+
+            var pinyinItems: [CandidateItem] = []
+            var seenPinyin = Set<String>()
+            func appendPinyin(_ item: CandidateItem) {
+                guard pinyinItems.count < limit, !item.entries.isEmpty else { return }
+                if seenPinyin.insert(item.text).inserted {
+                    pinyinItems.append(item)
+                }
+            }
 
             if tokens.count >= 2 {
-                let sylTexts = tokens.map(\.text)
-
-                if allCompletePinyin {
-                    for phrase in phraseDictionary.exactMatches(for: sylTexts, limit: 8) {
-                        let entries = resolveEntries(for: phrase.word)
-                        appendUnique(
-                            CandidateItem(
-                                text: phrase.word,
-                                source: .pinyinPhrase,
-                                entries: entries,
-                                consumedInputLength: normalized.count,
-                                score: phrase.weight,
-                                spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
-                            )
+                for phrase in exactPhraseMatches {
+                    let entries = resolveEntries(for: phrase.word)
+                    appendPinyin(
+                        CandidateItem(
+                            text: phrase.word,
+                            source: .pinyinPhrase,
+                            entries: entries,
+                            consumedInputLength: normalized.count,
+                            score: phrase.weight,
+                            spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
                         )
-                    }
+                    )
                 }
 
                 if let composed = phraseDictionary.composeDetailed(
@@ -378,7 +444,7 @@ public final class ZiguEngine: ObservableObject {
                 ) {
                     let entries = resolveEntries(for: composed.text)
                     if entries.count >= 2 {
-                        appendUnique(
+                        appendPinyin(
                             CandidateItem(
                                 text: composed.text,
                                 source: .pinyinSentence,
@@ -394,7 +460,7 @@ public final class ZiguEngine: ObservableObject {
                 if tokens.allSatisfy({ $0.text.count == 1 }) && normalized.count >= 2 && normalized.count <= 4 {
                     for phrase in phraseDictionary.initialMatches(for: normalized, limit: 6) {
                         let entries = resolveEntries(for: phrase.word)
-                        appendUnique(
+                        appendPinyin(
                             CandidateItem(
                                 text: phrase.word,
                                 source: .pinyinPhrase,
@@ -415,7 +481,7 @@ public final class ZiguEngine: ObservableObject {
                         let consumed = prefixTokens.last?.endOffset ?? normalized.count
                         for phrase in phraseDictionary.exactMatches(for: prefixTokens.map(\.text), limit: 3) {
                             let entries = resolveEntries(for: phrase.word)
-                            appendUnique(
+                            appendPinyin(
                                 CandidateItem(
                                     text: phrase.word,
                                     source: .pinyinPhrase,
@@ -432,7 +498,7 @@ public final class ZiguEngine: ObservableObject {
                 if let firstToken = tokens.first {
                     let firstMatches = pinyinExactIndex[firstToken.text] ?? []
                     for entry in firstMatches.prefix(12) {
-                        appendUnique(
+                        appendPinyin(
                             CandidateItem(
                                 text: entry.char,
                                 source: .pinyinSingle,
@@ -448,7 +514,7 @@ public final class ZiguEngine: ObservableObject {
 
             if let exactChars = pinyinExactIndex[normalized] {
                 for entry in exactChars {
-                    appendUnique(
+                    appendPinyin(
                         CandidateItem(
                             text: entry.char,
                             source: .pinyinSingle,
@@ -461,10 +527,10 @@ public final class ZiguEngine: ObservableObject {
                 }
             }
 
-            if results.count < limit {
-                for entry in allEntries where results.count < limit {
+            if pinyinItems.count < limit {
+                for entry in allEntries where pinyinItems.count < limit {
                     if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
-                        appendUnique(
+                        appendPinyin(
                             CandidateItem(
                                 text: entry.char,
                                 source: .pinyinSingle,
@@ -475,6 +541,25 @@ public final class ZiguEngine: ObservableObject {
                             )
                         )
                     }
+                }
+            }
+
+            // 3. 混输合并：纯五笔编码（非完整拼音）五笔直出排第 1；既像拼音又像五笔时拼音排第 1、五笔紧跟第 2/3 位（带「五」标）
+            if !isClearPinyin {
+                for item in wubiExactItems { appendUnique(item) }
+                for item in pinyinItems { appendUnique(item) }
+            } else {
+                if let topPinyin = pinyinItems.first {
+                    appendUnique(topPinyin)
+                }
+                for item in wubiExactItems.prefix(2) {
+                    appendUnique(item)
+                }
+                for item in pinyinItems.dropFirst() {
+                    appendUnique(item)
+                }
+                for item in wubiExactItems.dropFirst(2) {
+                    appendUnique(item)
                 }
             }
 
