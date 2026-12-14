@@ -268,7 +268,7 @@ public struct FocusScore: Equatable, Hashable, Sendable {
 
 /// 冷启动选块调度、防泄题展示、错键诊断与记账结算核心策略（纯函数，无副作用与真实时钟依赖）。
 public enum LearningPolicy {
-    /// 从候选词的指定块生成取码槽位列表，并结合审核教学表标注可教学字根。
+    /// 从候选词的指定块生成取码槽位列表，严格按 `SlotEvidence` 区分「冲突 / 仅编码 / 已审核」，绝不编造未审核字根。
     public static func slots(
         for span: ChunkSpan,
         in item: CandidateItem,
@@ -290,21 +290,25 @@ public enum LearningPolicy {
             let audited = (!isDivergent && pSlot.role == .radical)
                 ? catalog.slotEntry(char: entry.char, stepOffset: pSlot.stepOffset, expectedKey: pSlot.key)
                 : nil
-            let fallbackRoot: String? = {
-                if let audited { return audited.rootGlyph }
-                if pSlot.stepOffset < entry.steps.count {
-                    return entry.steps[pSlot.stepOffset].root
-                }
-                return WubiKeyGuide98.anchorGlyph(for: pSlot.key)
-            }()
+            let evidence: SlotEvidence
+            if isDivergent {
+                evidence = .conflict
+            } else if let audited {
+                evidence = .verified(rootGlyph: audited.rootGlyph, positionPhrase: audited.positionPhrase)
+            } else if entry.isVerified, pSlot.stepOffset < entry.steps.count, !entry.steps[pSlot.stepOffset].isRecognitionCode {
+                evidence = .verified(rootGlyph: entry.steps[pSlot.stepOffset].root, positionPhrase: nil)
+            } else {
+                evidence = .codeOnly
+            }
             return PracticeSlot(
                 charOffset: span.range.lowerBound + pSlot.charOffset,
                 stepOffset: pSlot.stepOffset,
                 char: entry.char,
                 key: pSlot.key,
                 role: audited != nil ? .radical : pSlot.role,
+                evidence: evidence,
                 rootID: audited?.rootID,
-                rootGlyph: fallbackRoot,
+                rootGlyph: evidence.verifiedRootGlyph,
                 carrierID: audited?.carrierID,
                 positionPhrase: audited?.positionPhrase,
                 isSchedulable: audited?.schedulable ?? false
@@ -362,7 +366,9 @@ public enum LearningPolicy {
         var best: CandidateChoice?
 
         for span in candidateSpans {
-            guard let builtSlots = slots(for: span, in: item, catalog: catalog), !builtSlots.isEmpty else {
+            guard let builtSlots = slots(for: span, in: item, catalog: catalog),
+                  !builtSlots.isEmpty,
+                  !builtSlots.contains(where: { $0.evidence == .conflict }) else {
                 continue
             }
             let chunkText = Array(item.text)[span.range].map(String.init).joined()
@@ -448,11 +454,17 @@ public enum LearningPolicy {
             }
         }
 
-        // 若未命中 10 根调度分，只要允许任意词块（透明伴随模式或用户点选），直接取首个有效词块，不再让用户看到空白！
+        // 若未命中 10 根调度分，只要允许任意词块（透明伴随模式或用户点选），取首个无编码冲突的有效词块
         if best == nil, !requireScoreThreshold {
-            let fallbackSpan = preferredSpan ?? candidateSpans.first
-            if let fallbackSpan,
-               let builtSlots = slots(for: fallbackSpan, in: item, catalog: catalog), !builtSlots.isEmpty {
+            let fallbackChoice: (ChunkSpan, [PracticeSlot])? = candidateSpans.compactMap { span in
+                guard let builtSlots = slots(for: span, in: item, catalog: catalog),
+                      !builtSlots.isEmpty,
+                      !builtSlots.contains(where: { $0.evidence == .conflict }) else {
+                    return nil
+                }
+                return (span, builtSlots)
+            }.first
+            if let (fallbackSpan, builtSlots) = fallbackChoice {
                 let focusIdx = builtSlots.firstIndex(where: \.isSchedulable) ?? 0
                 let chunkText = Array(item.text)[fallbackSpan.range].map(String.init).joined()
                 let chunkKey = chunkStorageKey(text: chunkText, slots: builtSlots)
@@ -570,7 +582,6 @@ public enum LearningPolicy {
         let slot = session.plan.slots[idx]
         let (stage, _) = initialStageAndAid(for: idx, plan: session.plan, history: history)
         let aid: AidLevel = transparentMode ? .key : session.currentAid
-        let rootInfo = slot.rootID.flatMap { catalog.rootInfo(for: $0) }
         let zone = slot.zone
 
         let slotDisplays: [String] = session.plan.slots.enumerated().map { i, s in
@@ -585,29 +596,37 @@ public enum LearningPolicy {
             }
         }
 
-        let showAnchors = transparentMode || (stage == .intro || stage == .familiar || history.practiceEntriesCount < 5)
+        let showAnchors = !transparentMode && (stage == .intro || stage == .familiar || history.practiceEntriesCount < 5)
 
-        let revealedRoot: String? = (aid >= .root) ? (slot.rootGlyph ?? rootInfo?.glyph) : nil
+        let revealedRoot: String? = (aid >= .root) ? slot.evidence.verifiedRootGlyph : nil
         let revealedZone: WubiZone? = (aid >= .zone) ? zone : nil
         let revealedKey: String? = (aid >= .key) ? slot.key : nil
 
         let keyboardCue: KeyboardCue
-        switch aid {
-        case .none:
-            keyboardCue = (stage == .familiar) ? .neutral(showZoneAnchors: showAnchors) : .hidden
-        case .root:
-            keyboardCue = .neutral(showZoneAnchors: showAnchors)
-        case .zone:
-            if let zone {
-                keyboardCue = .zone(zone, showZoneAnchors: showAnchors)
+        if transparentMode {
+            if session.isKeyboardVisible, let zone {
+                keyboardCue = .key(slot.key, zone: zone, showZoneAnchors: false)
             } else {
-                keyboardCue = .neutral(showZoneAnchors: showAnchors)
+                keyboardCue = .hidden
             }
-        case .key:
-            if let zone {
-                keyboardCue = .key(slot.key, zone: zone, showZoneAnchors: showAnchors)
-            } else {
+        } else {
+            switch aid {
+            case .none:
+                keyboardCue = (stage == .familiar) ? .neutral(showZoneAnchors: showAnchors) : .hidden
+            case .root:
                 keyboardCue = .neutral(showZoneAnchors: showAnchors)
+            case .zone:
+                if let zone {
+                    keyboardCue = .zone(zone, showZoneAnchors: showAnchors)
+                } else {
+                    keyboardCue = .neutral(showZoneAnchors: showAnchors)
+                }
+            case .key:
+                if let zone {
+                    keyboardCue = .key(slot.key, zone: zone, showZoneAnchors: showAnchors)
+                } else {
+                    keyboardCue = .neutral(showZoneAnchors: showAnchors)
+                }
             }
         }
 
@@ -654,7 +673,6 @@ public enum LearningPolicy {
             }
             zoneContrast = nil
         } else {
-            // aid == .key（透明引导默认直接走这里，讲透「为什么这么拆 + 为什么是这个键而不是同区别的键」）
             headline = explained.splitReason
             subline = explained.keyReason
             zoneContrast = explained.zoneContrast
@@ -716,11 +734,11 @@ public enum LearningPolicy {
         }
 
         if let expectedZone {
-            let rootText = slot.rootGlyph ?? slot.char
+            let subject = slot.evidence.verifiedRootGlyph ?? "第\(slot.stepOffset + 1)码"
             return WrongKeyFeedback(
                 pressedKey: upperPressed,
                 sameZone: false,
-                message: "\(rootText)在\(expectedZone.displayName)，看\(expectedZone.directionHint)"
+                message: "\(subject)在\(expectedZone.displayName)，看\(expectedZone.directionHint)"
             )
         }
 
@@ -755,6 +773,19 @@ public enum LearningPolicy {
         if attempt.aidBeforeFirst > .none || attempt.firstKey != nil || attempt.completed {
             record.exposed.insert(carrierID)
             history.globallyExposedChars.insert(slot.char)
+        }
+
+        // 透明引导模式由系统主动给出按键提示：首次跟打完成可建立教学起点，后续跟打绝不计入独立测试分母或 misses 导致降级！
+        if session.isGuidedPractice {
+            if !record.isTaught && attempt.completed {
+                record.taughtOn = carrierID
+                record.taughtOffset = slot.stepOffset
+                record.review.misses = 0
+                record.review.dueAt = now.addingTimeInterval(86_400)
+                record.review.dueAfterCommit = history.completeCommitCount + 3
+            }
+            history.radicals[rootID] = record
+            return
         }
 
         history.totalOpportunities += 1

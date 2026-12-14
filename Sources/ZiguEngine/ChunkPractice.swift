@@ -35,6 +35,18 @@ public struct PhrasePlanSlot: Equatable, Hashable, Sendable {
     }
 }
 
+/// 槽位数据可信度：严格区分「编码冲突」「仅编码可信」「已审核真实部件」，绝不把未知键帽代表字伪装成真实拆字。
+public enum SlotEvidence: Equatable, Hashable, Sendable {
+    case conflict
+    case codeOnly
+    case verified(rootGlyph: String, positionPhrase: String?)
+
+    public var verifiedRootGlyph: String? {
+        if case .verified(let glyph, _) = self { return glyph }
+        return nil
+    }
+}
+
 /// 练块会话中的一个待击键槽位（如「今天」的 4 个槽位：`今@0 W`, `今@1 Y`, `天@0 G`, `天@1 D`）。
 public struct PracticeSlot: Equatable, Hashable, Sendable {
     public let charOffset: Int
@@ -42,6 +54,7 @@ public struct PracticeSlot: Equatable, Hashable, Sendable {
     public let char: String
     public let key: String
     public let role: StepRole
+    public let evidence: SlotEvidence
     public let rootID: String?
     public let rootGlyph: String?
     public let carrierID: Int?
@@ -58,6 +71,7 @@ public struct PracticeSlot: Equatable, Hashable, Sendable {
         char: String,
         key: String,
         role: StepRole,
+        evidence: SlotEvidence? = nil,
         rootID: String? = nil,
         rootGlyph: String? = nil,
         carrierID: Int? = nil,
@@ -69,8 +83,15 @@ public struct PracticeSlot: Equatable, Hashable, Sendable {
         self.char = char
         self.key = key.uppercased()
         self.role = role
+        if let evidence {
+            self.evidence = evidence
+        } else if let rootGlyph {
+            self.evidence = .verified(rootGlyph: rootGlyph, positionPhrase: positionPhrase)
+        } else {
+            self.evidence = .codeOnly
+        }
         self.rootID = rootID
-        self.rootGlyph = rootGlyph
+        self.rootGlyph = self.evidence.verifiedRootGlyph
         self.carrierID = carrierID
         self.positionPhrase = positionPhrase
         self.isSchedulable = isSchedulable
@@ -262,6 +283,8 @@ public struct HintPresentation: Equatable, Hashable, Sendable {
 public struct ChunkSession: Equatable, Hashable, Sendable {
     public let sessionID: UInt64
     public let plan: ChunkPracticePlan
+    public let isGuidedPractice: Bool
+    public var isKeyboardVisible: Bool
     public var cursor: Int
     public var attempts: [SlotAttempt]
     public var currentAid: AidLevel
@@ -282,10 +305,14 @@ public struct ChunkSession: Equatable, Hashable, Sendable {
         plan: ChunkPracticePlan,
         slotEnteredAt: Date,
         initialAid: AidLevel,
-        focusEligibleAtEntry: Bool
+        focusEligibleAtEntry: Bool,
+        isGuidedPractice: Bool = false,
+        isKeyboardVisible: Bool = false
     ) {
         self.sessionID = sessionID
         self.plan = plan
+        self.isGuidedPractice = isGuidedPractice
+        self.isKeyboardVisible = isKeyboardVisible
         self.cursor = 0
         self.attempts = Array(repeating: SlotAttempt(), count: plan.slots.count)
         self.currentAid = initialAid

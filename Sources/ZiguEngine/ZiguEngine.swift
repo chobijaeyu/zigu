@@ -12,6 +12,7 @@ public final class ZiguEngine: ObservableObject {
     public let teachingCatalog: TeachingCatalog
 
     private let learningStore: LearningStore
+    private let bookmarkStore: ExplorerBookmarkStore
     private let clock: () -> Date
     private var compositionGeneration: UInt64 = 0
     private var nextSessionID: UInt64 = 1
@@ -37,6 +38,8 @@ public final class ZiguEngine: ObservableObject {
     @Published public var transparentGuidanceMode: Bool = true {
         didSet { refreshChunkRecommendation() }
     }
+    @Published public var showCompanionHint: Bool = true
+    @Published public private(set) var bookmarkedChars: [String] = []
     @Published public private(set) var breakdownMotionStart: Date = .distantPast
     @Published public private(set) var recommendedChunkPlan: ChunkPracticePlan?
     @Published public private(set) var selectedPracticeSpan: ChunkSpan?
@@ -116,6 +119,7 @@ public final class ZiguEngine: ObservableObject {
         phraseDictionary: PhraseDictionary = .empty,
         teachingCatalog: TeachingCatalog = .loadBundled(),
         learningStore: LearningStore = .inMemory,
+        bookmarkStore: ExplorerBookmarkStore = .inMemory,
         clock: @escaping () -> Date = Date.init
     ) {
         self.schemaName = dataset.schemaName
@@ -124,8 +128,10 @@ public final class ZiguEngine: ObservableObject {
         self.phraseDictionary = phraseDictionary
         self.teachingCatalog = teachingCatalog
         self.learningStore = learningStore
+        self.bookmarkStore = bookmarkStore
         self.clock = clock
         self.learningHistory = learningStore.load()
+        self.bookmarkedChars = bookmarkStore.load()
 
         var chMap: [String: CharacterEntry] = [:]
         chMap.reserveCapacity(dataset.entries.count)
@@ -177,6 +183,7 @@ public final class ZiguEngine: ObservableObject {
 
     public static func loadBundledDefault(
         learningStore: LearningStore = .inMemory,
+        bookmarkStore: ExplorerBookmarkStore = .defaultShared(),
         clock: @escaping () -> Date = Date.init
     ) throws -> ZiguEngine {
         guard let url = Bundle.module.url(forResource: "wubi98_starter", withExtension: "json") else {
@@ -194,7 +201,7 @@ public final class ZiguEngine: ObservableObject {
         let catalog = TeachingCatalog.loadBundled()
         let combined = WubiSchemaDataset(
             schemaName: curated.schemaName,
-            version: fullEntries.isEmpty ? curated.version : "1.0-coldstart(\(merged.count)c/\(phrases.phraseCount)p)",
+            version: fullEntries.isEmpty ? curated.version : "1.2-truthful(\(merged.count)c/\(phrases.phraseCount)p)",
             entries: merged
         )
         return ZiguEngine(
@@ -202,6 +209,7 @@ public final class ZiguEngine: ObservableObject {
             phraseDictionary: phrases,
             teachingCatalog: catalog,
             learningStore: learningStore,
+            bookmarkStore: bookmarkStore,
             clock: clock
         )
     }
@@ -721,10 +729,15 @@ public final class ZiguEngine: ObservableObject {
         setCardExpanded(!isCardExpanded)
     }
 
-    /// 练块模式下按 ↓ 或点「提示」：仅对当前槽位升一级帮助（无 → 根 → 区 → 键）。
+    /// 练块模式下按 ↓ 或点「提示」：跟打模式切换迷你键盘显示；回忆模式仅对当前槽位升一级帮助（无 → 根 → 区 → 键）。
     @discardableResult
     public func requestHintStep() -> EngineAction {
         guard case .chunkPractice(var session) = mode else { return .ignored }
+        if session.isGuidedPractice {
+            session.isKeyboardVisible.toggle()
+            mode = .chunkPractice(session)
+            return .updated
+        }
         let nextAid = session.currentAid.next
         guard nextAid != session.currentAid else { return .updated }
         session.currentAid = nextAid
@@ -818,13 +831,17 @@ public final class ZiguEngine: ObservableObject {
                     history: learningHistory
                 )
                 let initialAid: AidLevel = transparentGuidanceMode ? .key : computedAid
-                let focusEligible = plan.isTransferOpportunity && !learningHistory.globallyExposedChars.contains(plan.focusSlot.char)
+                let focusEligible = !transparentGuidanceMode
+                    && plan.isTransferOpportunity
+                    && !learningHistory.globallyExposedChars.contains(plan.focusSlot.char)
                 let session = ChunkSession(
                     sessionID: nextSessionID,
                     plan: plan,
                     slotEnteredAt: now,
                     initialAid: initialAid,
-                    focusEligibleAtEntry: focusEligible
+                    focusEligibleAtEntry: focusEligible,
+                    isGuidedPractice: transparentGuidanceMode,
+                    isKeyboardVisible: false
                 )
                 nextSessionID &+= 1
                 learningHistory.practiceEntriesCount += 1
@@ -976,6 +993,65 @@ public final class ZiguEngine: ObservableObject {
 
     public func masteryRecord(for char: String) -> MasteryRecord {
         mastery[char] ?? MasteryRecord()
+    }
+
+    // MARK: - 场景 A 真实事实提取 & 探索器跨进程收藏
+
+    public func entry(for char: String) -> CharacterEntry? {
+        charIndex[char]
+    }
+
+    public func isBookmarked(_ char: String) -> Bool {
+        bookmarkedChars.contains(char)
+    }
+
+    public func toggleBookmark(for char: String) {
+        if let idx = bookmarkedChars.firstIndex(of: char) {
+            bookmarkedChars.remove(at: idx)
+        } else {
+            bookmarkedChars.insert(char, at: 0)
+        }
+        bookmarkStore.save(bookmarkedChars)
+    }
+
+    public func reloadBookmarks() {
+        bookmarkedChars = bookmarkStore.load()
+    }
+
+    /// 场景 A 正常打字顶栏：最多提取一条经过人工审核的真实拆字事实（如 `们 亻 W · 门 U`），未审核或冲突字绝不伪造。
+    public func verifiedBrowseFact(for item: CandidateItem) -> (char: String, summary: String)? {
+        let targetEntries: [CharacterEntry]
+        if let plan = recommendedChunkPlan, plan.item.text == item.text {
+            let slice = item.entries[max(0, plan.span.range.lowerBound)..<min(item.entries.count, plan.span.range.upperBound)]
+            targetEntries = Array(slice)
+        } else {
+            targetEntries = item.entries
+        }
+
+        for entry in targetEntries {
+            if teachingCatalog.divergentChars.contains(entry.char) { continue }
+
+            if entry.isVerified {
+                let shown = entry.steps.filter { !$0.isRecognitionCode }.prefix(2)
+                if !shown.isEmpty {
+                    let summary = shown.map { "\($0.root) \($0.key)" }.joined(separator: " · ")
+                    return (entry.char, summary)
+                }
+            }
+
+            let codeChars = Array(entry.wubiFull.uppercased())
+            var verifiedParts: [String] = []
+            for offset in 0..<min(2, codeChars.count) {
+                let expectedKey = String(codeChars[offset])
+                if let slot = teachingCatalog.slotEntry(char: entry.char, stepOffset: offset, expectedKey: expectedKey) {
+                    verifiedParts.append("\(slot.rootGlyph) \(slot.key)")
+                }
+            }
+            if !verifiedParts.isEmpty {
+                return (entry.char, verifiedParts.joined(separator: " · "))
+            }
+        }
+        return nil
     }
 
     // MARK: - 统一候选提交契约（整句上屏绝不丢字）

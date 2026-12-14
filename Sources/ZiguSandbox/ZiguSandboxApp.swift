@@ -29,24 +29,26 @@ final class SandboxViewModel: ObservableObject {
     let animationLabModel: SplitAnimationLabModel
     let warmupModel = ZoneWarmupModel()
     let blindQuizModel = BlindQuizModel()
+    let explorerModel = WubiExplorerModel()
 
     @Published var committedText: String = ""
-    @Published var statusBanner: String = "←/→ 选词 · Tab 整句跟打（直接讲清拆字原理与同区选键）· Space 整句上屏"
+    @Published var statusBanner: String = "←/→ 选词 · Tab 轻练一块（↓ 按需看键位）· Space 随时整句上屏 · 探索器看为什么"
     @Published var showWubiMap: Bool = false
     @Published var showAnimationLab: Bool = false
     @Published var showZoneWarmup: Bool = false
     @Published var showBlindQuiz: Bool = false
+    @Published var showExplorer: Bool = false
 
     private var keyMonitor: Any?
     private var hintTimer: Timer?
 
     let quickSamples: [(label: String, pinyin: String)] = [
+        ("我们", "women"),
+        ("问题", "wenti"),
+        ("他们", "tamen"),
         ("今天天气真好", "jintiantianqizhenhao"),
-        ("木头桌子", "mutouzhuozi"),
-        ("今天全部完成", "jintianquanbuwancheng"),
-        ("认识一下", "renshiyixia"),
-        ("输入法", "shurufa"),
-        ("赢 (易忘字)", "ying")
+        ("找一下", "zhaoyixia"),
+        ("输入法", "shurufa")
     ]
 
     init() {
@@ -82,6 +84,11 @@ final class SandboxViewModel: ObservableObject {
     func openWubiMap() {
         engine.recordMapOpenedAsAid()
         showWubiMap = true
+    }
+
+    func openExplorer() {
+        engine.reloadBookmarks()
+        showExplorer = true
     }
 
     func clearAll() {
@@ -123,6 +130,14 @@ final class SandboxViewModel: ObservableObject {
                 if !self.blindQuizModel.isFinished,
                    let chars = event.charactersIgnoringModifiers, chars.count == 1, let ch = chars.first, ch.isASCII && ch.isLetter {
                     self.blindQuizModel.submitKey(ch)
+                    return nil
+                }
+                return event
+            }
+
+            if self.showExplorer {
+                if event.keyCode == 53 {
+                    self.showExplorer = false
                     return nil
                 }
                 return event
@@ -373,6 +388,11 @@ struct SandboxContentView: View {
                 viewModel.showBlindQuiz = false
             }
         }
+        .sheet(isPresented: $viewModel.showExplorer) {
+            WubiExplorerView(engine: engine, model: viewModel.explorerModel) {
+                viewModel.showExplorer = false
+            }
+        }
         .onAppear { viewModel.installKeyMonitor() }
         .onDisappear { viewModel.removeKeyMonitor() }
     }
@@ -383,31 +403,35 @@ struct SandboxContentView: View {
                 HStack(spacing: 8) {
                     Text("字骨 · Zigu")
                         .font(.system(size: 19, weight: .bold))
-                    Text("v1.1 透明原理解释")
+                    Text("v1.2 真实拆字 + 探索器")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Color.accentColor.opacity(0.12)))
                 }
-                Text("一句练一块：直接讲清「为什么这么拆」与「同区 5 键为什么选这个键」")
+                Text("输入法只留经审核的可信提示，想懂「为什么这么拆」请打开拆字探索器")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
             Spacer()
 
-            Toggle("透明原理解释", isOn: $engine.transparentGuidanceMode)
+            Toggle("伴随提示", isOn: $engine.showCompanionHint)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 11.5))
 
-            Button("2 分钟热身") {
-                viewModel.openZoneWarmup()
+            Toggle("透明跟打", isOn: $engine.transparentGuidanceMode)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
+
+            Button("拆字探索器") {
+                viewModel.openExplorer()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
 
-            Button("Day 14 盲测") {
-                viewModel.openBlindQuiz()
+            Button("2 分钟热身") {
+                viewModel.openZoneWarmup()
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
