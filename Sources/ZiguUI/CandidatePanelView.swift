@@ -149,13 +149,14 @@ public struct CandidatePanelView: View {
                     .foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 4) {
-                    ForEach(Array(engine.candidateItems.prefix(7).enumerated()), id: \.element.id) { index, item in
-                        let isSelected = index == engine.selectedIndex
+                    ForEach(engine.currentPageCandidates, id: \.item.id) { entry in
+                        let isSelected = entry.globalIndex == engine.selectedIndex
+                        let item = entry.item
                         Button {
-                            onSelectCandidate(index)
+                            onSelectCandidate(entry.globalIndex)
                         } label: {
                             HStack(spacing: 3.5) {
-                                Text("\(index + 1)")
+                                Text("\(entry.pageOffset + 1)")
                                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                                     .foregroundStyle(isSelected ? Color.white.opacity(0.85) : .secondary)
 
@@ -188,11 +189,53 @@ public struct CandidatePanelView: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    if engine.totalPages > 1 {
+                        Spacer(minLength: 4)
+                        pageControlBar
+                    }
                 }
             }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
+    }
+
+    private var pageControlBar: some View {
+        HStack(spacing: 2) {
+            Button {
+                engine.previousPage()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(engine.currentPage > 0 ? Color.secondary : Color.secondary.opacity(0.3))
+                    .frame(width: 16, height: 18)
+            }
+            .buttonStyle(.plain)
+            .disabled(engine.currentPage == 0)
+
+            Text("\(engine.currentPage + 1)/\(engine.totalPages)")
+                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(.secondary.opacity(0.85))
+                .monospacedDigit()
+
+            Button {
+                engine.nextPage()
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(engine.currentPage + 1 < engine.totalPages ? Color.secondary : Color.secondary.opacity(0.3))
+                    .frame(width: 16, height: 18)
+            }
+            .buttonStyle(.plain)
+            .disabled(engine.currentPage + 1 >= engine.totalPages)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(Color.primary.opacity(0.045))
+        )
     }
 
     /// 紧凑态下不挡视线的单行彩色拆字胶囊：例如 [输 · L车 · W人 · G一 · J刂]

@@ -103,7 +103,19 @@ final class ZiguInputController: IMKInputController {
             apply(action: action, client: client)
             return true
 
-        case 24: // '=': 拆字卡展开时重播拆字动效
+        case 43, 27, 116: // ',', '-', PageUp: 上一页候选
+            guard !engine.buffer.isEmpty, case .pinyin = engine.mode else { return false }
+            let action = engine.previousPage()
+            apply(action: action, client: client)
+            return true
+
+        case 47, 24, 121: // '.', '=', PageDown: 下一页候选
+            guard !engine.buffer.isEmpty, case .pinyin = engine.mode else { return false }
+            let action = engine.nextPage()
+            apply(action: action, client: client)
+            return true
+
+        case 29: // '0': 拆字卡展开时重播拆字动效
             guard !engine.buffer.isEmpty, engine.isCardExpanded else { return false }
             engine.replayBreakdownAnimation()
             return true
@@ -141,9 +153,9 @@ final class ZiguInputController: IMKInputController {
                 return true
             }
 
-            if let digit = Int(String(ch)), digit >= 1, digit <= 7, !engine.candidateItems.isEmpty {
+            if let digit = Int(String(ch)), digit >= 1, digit <= ZiguEngine.pageSize, !engine.candidateItems.isEmpty {
                 if case .pinyin = engine.mode {
-                    let action = engine.commitCandidate(at: digit - 1)
+                    let action = engine.commitCandidateOnCurrentPage(at: digit - 1)
                     apply(action: action, client: client)
                     return true
                 }

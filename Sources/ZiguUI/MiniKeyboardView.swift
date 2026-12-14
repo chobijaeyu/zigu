@@ -91,21 +91,21 @@ public struct MiniKeyboardView: View {
             return max(0, motionProgress - latestLanding)
         }()
 
-        let squish: CGFloat = (isHighlighted && motionProgress < 1.0 && timeSinceImpact < 0.14)
-            ? 1.0 - 0.15 * sin((timeSinceImpact / 0.14) * .pi)
+        let squish: CGFloat = (isHighlighted && motionProgress < 1.0 && timeSinceImpact < 0.13)
+            ? 1.0 - 0.06 * sin((timeSinceImpact / 0.13) * .pi)
             : 1.0
-        let rippleProgress: Double = (isHighlighted && motionProgress < 1.0 && timeSinceImpact < 0.24)
-            ? (timeSinceImpact / 0.24)
+        let rippleProgress: Double = (isHighlighted && motionProgress < 1.0 && timeSinceImpact < 0.22)
+            ? (timeSinceImpact / 0.22)
             : 0.0
-        let isFreshImpact = isHighlighted && motionProgress < 1.0 && timeSinceImpact < 0.20
+        let isFreshImpact = isHighlighted && motionProgress < 1.0 && timeSinceImpact < 0.18
 
         let orderBadge = landedIndices.map { "\($0 + 1)" }.joined(separator: "·")
 
         ZStack(alignment: .topTrailing) {
             if rippleProgress > 0 && rippleProgress < 1.0 {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(zone.tintColor.opacity(1.0 - rippleProgress), lineWidth: 1.8)
-                    .scaleEffect(1.0 + 0.42 * rippleProgress)
+                    .stroke(zone.tintColor.opacity((1.0 - rippleProgress) * 0.65), lineWidth: 1.2)
+                    .scaleEffect(1.0 + 0.26 * rippleProgress)
             }
 
             RoundedRectangle(cornerRadius: 5, style: .continuous)

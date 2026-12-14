@@ -214,3 +214,39 @@ func pinyinAndWubiHybridCandidateSupport() throws {
     let me = engine.lookupCandidates(query: "me")
     #expect(me.contains(where: { $0.text == "骨" && $0.source == .wubiExact }))
 }
+
+@Test("同音字候选分页与当前页数字选字：ji 可翻页找到「己」，ziji 直接出「自己」")
+func candidatePaginationFindsHomophonesAndCommitsCurrentPage() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+
+    for ch in "ziji" { engine.handleLetter(ch) }
+    #expect(engine.candidateItems.first?.text == "自己")
+
+    engine.handleEscape()
+    for ch in "ji" { engine.handleLetter(ch) }
+    #expect(engine.totalPages >= 3)
+    #expect(engine.currentPage == 0)
+    #expect(engine.currentPageCandidates.count == ZiguEngine.pageSize)
+
+    guard let jiIdx = engine.candidateItems.firstIndex(where: { $0.text == "己" }) else {
+        Issue.record("Expected 「己」 in candidates for ji")
+        return
+    }
+    let targetPage = jiIdx / ZiguEngine.pageSize
+    let pageOffset = jiIdx % ZiguEngine.pageSize
+
+    for _ in 0..<targetPage {
+        #expect(engine.nextPage() == .updated)
+    }
+    #expect(engine.currentPage == targetPage)
+    #expect(engine.currentPageCandidates[pageOffset].item.text == "己")
+
+    if targetPage > 0 {
+        #expect(engine.previousPage() == .updated)
+        #expect(engine.currentPage == targetPage - 1)
+        #expect(engine.nextPage() == .updated)
+    }
+
+    let action = engine.commitCandidateOnCurrentPage(at: pageOffset)
+    #expect(action == .committed(text: "己", practiced: false))
+}
