@@ -18,13 +18,19 @@ public enum CandidateSearch {
 
         case .pinyin:
             var results: [CandidateItem] = []
-            var seenText = Set<String>()
+            var seenTextIndex: [String: Int] = [:]
 
             func appendUnique(_ item: CandidateItem) {
-                guard results.count < limit, !item.entries.isEmpty else { return }
-                if seenText.insert(item.text).inserted {
-                    results.append(item)
+                guard !item.entries.isEmpty else { return }
+                if let existingIdx = seenTextIndex[item.text] {
+                    if item.consumedInputLength > results[existingIdx].consumedInputLength {
+                        results[existingIdx] = item
+                    }
+                    return
                 }
+                guard results.count < limit else { return }
+                seenTextIndex[item.text] = results.count
+                results.append(item)
             }
 
             // 1. 收集 98 五笔精确匹配（单字一/二/三/四码 + 4 码词组）
@@ -79,7 +85,9 @@ public enum CandidateSearch {
             // 2. 收集拼音候选（精确全拼词组、DP 整句、声母简拼、前缀词组、单字、前缀补全）
             let tokens = PinyinSegmenter.segment(normalized)
             let allCompletePinyin = !tokens.isEmpty && tokens.allSatisfy(\.isCompleteSyllable)
-            let hasExactPinyinChar = !(lexicon.pinyinExactIndex[normalized]?.isEmpty ?? true)
+            let exactPinyinChars = lexicon.pinyinExactIndex[normalized] ?? []
+            let hasExactPinyinChar = !exactPinyinChars.isEmpty
+            let isSingleCompleteSyllable = tokens.count == 1 && allCompletePinyin && hasExactPinyinChar
 
             // 合并按 DP 音节精确匹配与按连写全拼精确匹配（解决 fangan -> 方案 / dangan -> 档案 / tuan -> 图案 等切分歧义）
             var exactPhraseMatches: [PhraseEntry] = []
@@ -122,12 +130,34 @@ public enum CandidateSearch {
             let isClearPinyin = hasExactPinyinChar || hasExactPinyinPhrase || hasDictionarySentence
 
             var pinyinItems: [CandidateItem] = []
-            var seenPinyin = Set<String>()
+            var seenPinyinIndex: [String: Int] = [:]
             func appendPinyin(_ item: CandidateItem) {
-                guard pinyinItems.count < limit, !item.entries.isEmpty else { return }
-                if seenPinyin.insert(item.text).inserted {
-                    pinyinItems.append(item)
+                guard !item.entries.isEmpty else { return }
+                if let existingIdx = seenPinyinIndex[item.text] {
+                    // 同文本冲突时优先保留消耗输入更长的候选（防止 ng -> 嗯[1] 吞掉 嗯[2] 残留 g）
+                    if item.consumedInputLength > pinyinItems[existingIdx].consumedInputLength {
+                        pinyinItems[existingIdx] = item
+                    }
+                    return
                 }
+                guard pinyinItems.count < limit else { return }
+                seenPinyinIndex[item.text] = pinyinItems.count
+                pinyinItems.append(item)
+            }
+
+            // 当输入本身是完整单音节（如 tian/tuan/chuan/jiang/jie）且有高频单字时，
+            // 让首选高频单字排在无隔音连拼多字词（提案/图案/除按/激昂/饥饿）之前。
+            if isSingleCompleteSyllable, let topSingle = exactPinyinChars.first {
+                appendPinyin(
+                    CandidateItem(
+                        text: topSingle.char,
+                        source: .pinyinSingle,
+                        entries: [topSingle],
+                        consumedInputLength: normalized.count,
+                        score: 600,
+                        spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
+                    )
+                )
             }
 
             for phrase in exactPhraseMatches {
@@ -200,32 +230,63 @@ public enum CandidateSearch {
                     }
                 }
 
-                if let firstToken = tokens.first {
-                    let firstMatches = lexicon.pinyinExactIndex[firstToken.text] ?? []
-                    for entry in firstMatches.prefix(12) {
-                        appendPinyin(
-                            CandidateItem(
-                                text: entry.char,
-                                source: .pinyinSingle,
-                                entries: [entry],
-                                consumedInputLength: firstToken.endOffset,
-                                score: 100,
-                                spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                            )
+                // 无隔音连写前缀词组（如 `fangansheji` -> 先上屏 `方案`[6]，保留 `sheji`）
+                for hit in lexicon.phraseDictionary.exactJoinedPrefixMatches(for: normalized, limit: 3) {
+                    let entries = lexicon.resolveEntries(for: hit.phrase.word)
+                    appendPinyin(
+                        CandidateItem(
+                            text: hit.phrase.word,
+                            source: .pinyinPhrase,
+                            entries: entries,
+                            consumedInputLength: hit.consumedLength,
+                            score: hit.phrase.weight,
+                            spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
                         )
-                    }
+                    )
                 }
             }
 
-            if let exactChars = lexicon.pinyinExactIndex[normalized] {
-                for entry in exactChars {
+            // 整串精确单字优先于首音节部分单字（避免 ng 的 n->嗯[1] 抢在 ng->嗯[2] 之前）
+            for entry in exactPinyinChars {
+                appendPinyin(
+                    CandidateItem(
+                        text: entry.char,
+                        source: .pinyinSingle,
+                        entries: [entry],
+                        consumedInputLength: normalized.count,
+                        score: 500,
+                        spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
+                    )
+                )
+            }
+
+            // 若整串既是精确单字又命中声母简拼（如 `ng -> 嗯` 同时简拼 `能够/那个`），在精确单字之后补充受控简拼名额
+            if hasExactPinyinChar && normalized.count >= 2 && normalized.count <= 4 {
+                for phrase in lexicon.phraseDictionary.initialMatches(for: normalized, limit: 3) {
+                    let entries = lexicon.resolveEntries(for: phrase.word)
+                    appendPinyin(
+                        CandidateItem(
+                            text: phrase.word,
+                            source: .pinyinPhrase,
+                            entries: entries,
+                            consumedInputLength: normalized.count,
+                            score: phrase.weight,
+                            spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
+                        )
+                    )
+                }
+            }
+
+            if tokens.count >= 2, let firstToken = tokens.first {
+                let firstMatches = lexicon.pinyinExactIndex[firstToken.text] ?? []
+                for entry in firstMatches.prefix(12) {
                     appendPinyin(
                         CandidateItem(
                             text: entry.char,
                             source: .pinyinSingle,
                             entries: [entry],
-                            consumedInputLength: normalized.count,
-                            score: 500,
+                            consumedInputLength: firstToken.endOffset,
+                            score: 100,
                             spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
                         )
                     )

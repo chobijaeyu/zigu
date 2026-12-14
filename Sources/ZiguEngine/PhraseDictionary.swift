@@ -16,6 +16,7 @@ public struct PhraseEntry: Equatable, Sendable {
 public final class PhraseDictionary: Sendable {
     private let exactBySyllables: [String: [PhraseEntry]]
     private let exactByJoinedPinyin: [String: [PhraseEntry]]
+    private let joinedSyllableKey: [String: String]
     private let byInitials: [String: [PhraseEntry]]
     public let allPhrases: [PhraseEntry]
     public let phraseCount: Int
@@ -23,6 +24,7 @@ public final class PhraseDictionary: Sendable {
     public static let empty = PhraseDictionary(
         exactBySyllables: [:],
         exactByJoinedPinyin: [:],
+        joinedSyllableKey: [:],
         byInitials: [:],
         allPhrases: [],
         phraseCount: 0
@@ -31,12 +33,14 @@ public final class PhraseDictionary: Sendable {
     public init(
         exactBySyllables: [String: [PhraseEntry]],
         exactByJoinedPinyin: [String: [PhraseEntry]] = [:],
+        joinedSyllableKey: [String: String] = [:],
         byInitials: [String: [PhraseEntry]],
         allPhrases: [PhraseEntry] = [],
         phraseCount: Int
     ) {
         self.exactBySyllables = exactBySyllables
         self.exactByJoinedPinyin = exactByJoinedPinyin
+        self.joinedSyllableKey = joinedSyllableKey
         self.byInitials = byInitials
         self.allPhrases = allPhrases
         self.phraseCount = phraseCount
@@ -55,6 +59,8 @@ public final class PhraseDictionary: Sendable {
         exact.reserveCapacity(36_000)
         var exactJoined: [String: [PhraseEntry]] = [:]
         exactJoined.reserveCapacity(36_000)
+        var joinedSyllables: [String: String] = [:]
+        joinedSyllables.reserveCapacity(45_000)
         var initials: [String: [PhraseEntry]] = [:]
         initials.reserveCapacity(16_000)
         var all: [PhraseEntry] = []
@@ -74,6 +80,10 @@ public final class PhraseDictionary: Sendable {
             exact[pyKey, default: []].append(entry)
             let joinedKey = pyKey.replacingOccurrences(of: " ", with: "")
             exactJoined[joinedKey, default: []].append(entry)
+            let pairKey = "\(joinedKey)#\(word)"
+            if joinedSyllables[pairKey] == nil {
+                joinedSyllables[pairKey] = pyKey
+            }
             all.append(entry)
             count += 1
 
@@ -97,6 +107,7 @@ public final class PhraseDictionary: Sendable {
         return PhraseDictionary(
             exactBySyllables: exact,
             exactByJoinedPinyin: exactJoined,
+            joinedSyllableKey: joinedSyllables,
             byInitials: initials,
             allPhrases: all,
             phraseCount: count
@@ -116,6 +127,44 @@ public final class PhraseDictionary: Sendable {
         guard !joinedPinyin.isEmpty else { return [] }
         guard let list = exactByJoinedPinyin[joinedPinyin.lowercased()] else { return [] }
         return Array(list.prefix(limit))
+    }
+
+    /// 返回连写全拼命中的词典真实音节边界（如 `("fangan", "方案") -> "fang'an"`），用于准确展示 preedit。
+    public func joinedPreedit(for joinedPinyin: String, word: String) -> String? {
+        guard let pyKey = joinedSyllableKey["\(joinedPinyin.lowercased())#\(word)"] else {
+            return nil
+        }
+        return pyKey.replacingOccurrences(of: " ", with: "'")
+    }
+
+    /// 无空格连写全拼前缀匹配（支持如 `fangansheji` 先上屏 `方案` 并保留 `sheji`）。
+    public func exactJoinedPrefixMatches(
+        for query: String,
+        maxPrefixLength: Int = 24,
+        limit: Int = 3
+    ) -> [(phrase: PhraseEntry, consumedLength: Int)] {
+        let lower = query.lowercased()
+        let count = lower.count
+        guard count >= 5 else { return [] }
+
+        let upper = min(count - 1, maxPrefixLength)
+        guard upper >= 4 else { return [] }
+
+        var matches: [(phrase: PhraseEntry, consumedLength: Int)] = []
+        var seen = Set<String>()
+        for len in stride(from: upper, through: 4, by: -1) {
+            let splitIdx = lower.index(lower.startIndex, offsetBy: len)
+            let prefix = String(lower[..<splitIdx])
+            guard let list = exactByJoinedPinyin[prefix], !list.isEmpty else { continue }
+            let suffix = String(lower[splitIdx...])
+            let suffixTokens = PinyinSegmenter.segment(suffix)
+            guard let firstRem = suffixTokens.first, firstRem.isCompleteSyllable else { continue }
+            for phrase in list.prefix(limit) where seen.insert(phrase.word).inserted {
+                matches.append((phrase, len))
+            }
+            if matches.count >= limit * 2 { break }
+        }
+        return matches
     }
 
     /// 声母简拼匹配（如 `"srf" -> [输入法]`、`"nh" -> [你好]`）。

@@ -273,11 +273,11 @@ public enum CandidateSource: String, Codable, Equatable, Hashable, Sendable {
 /// - 三字词：第 1 字第 1 码 + 第 2 字第 1 码 + 第 3 字前 2 码（如 输入法 -> L + T + IF = ltif）
 /// - 四字及以上词：第 1、2、3 字第 1 码 + 末字第 1 码（如 人工智能 -> W + A + T + C = watc）
 public enum WubiPhraseCodec {
-    /// 98 五笔 25 个键名字（四连同键，不计入跨字拆根迁移）。
+    /// 98 五笔 25 个键名字（四连同键，不计入跨字拆根迁移；X 键四连 XXXX 在词典中对应「幺」）。
     private static let keyNameChars: Set<String> = [
         "王", "土", "大", "木", "工", "目", "日", "口", "田", "山",
         "禾", "白", "月", "人", "金", "言", "立", "水", "火", "之",
-        "已", "子", "女", "又", "纟"
+        "已", "子", "女", "又", "纟", "幺"
     ]
 
     public static func plan(entries: [CharacterEntry]) -> [PhrasePlanSlot]? {

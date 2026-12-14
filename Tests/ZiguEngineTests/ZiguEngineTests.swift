@@ -8,14 +8,16 @@ func bundledDatasetLoadsAndMatchesProjectName() throws {
     #expect(engine.schemaName == "98版五笔")
     #expect(engine.allEntries.count >= 30)
 
-    let zi = engine.lookupCandidates(query: "zi").first?.singleEntry
+    let zi = engine.entry(for: "字")
     #expect(zi?.char == "字")
     #expect(zi?.wubiFull == "pbf")
     #expect(zi?.steps.last?.isRecognitionCode == true)
+    #expect(engine.lookupCandidates(query: "zi").contains { $0.text == "字" })
 
-    let gu = engine.lookupCandidates(query: "gu").first?.singleEntry
+    let gu = engine.entry(for: "骨")
     #expect(gu?.char == "骨")
     #expect(gu?.wubiFull == "mef")
+    #expect(engine.lookupCandidates(query: "gu").contains { $0.text == "骨" })
 }
 
 @Test("超过 4 码的易忘字携带跳过部件说明，且默认保持拆字卡收起")
@@ -23,7 +25,7 @@ func skippedComponentsForTrickyCharactersStayCollapsedByDefault() throws {
     let engine = try ZiguEngine.loadBundledDefault()
 
     for ch in "ying" { engine.handleLetter(ch) }
-    let ying = engine.highlightedEntry
+    let ying = engine.entry(for: "赢")
     #expect(ying?.char == "赢")
     #expect(ying?.wubiFull == "ynky")
     #expect(ying?.skipped.map(\.glyph) == ["月", "贝", "几"])
@@ -35,6 +37,13 @@ func inlineWubiPracticeLifecycleCommitsAndTracksMastery() throws {
     let engine = try ZiguEngine.loadBundledDefault()
     for ch in "zhao" {
         engine.handleLetter(ch)
+    }
+    guard let zhaoIdx = engine.candidateItems.firstIndex(where: { $0.text == "照" }) else {
+        Issue.record("Expected 「照」 in candidates for zhao")
+        return
+    }
+    if zhaoIdx > 0 {
+        engine.moveSelection(delta: zhaoIdx)
     }
     #expect(engine.highlightedEntry?.char == "照")
     #expect(engine.isCardExpanded == false)
@@ -134,6 +143,9 @@ func breakdownMotionTriggersOnExpandSwitchAndReplay() throws {
     #expect(engine.breakdownMotionStart == .distantPast)
 
     for ch in "zhao" { engine.handleLetter(ch) }
+    if let zhaoIdx = engine.candidateItems.firstIndex(where: { $0.text == "照" }), zhaoIdx > 0 {
+        engine.moveSelection(delta: zhaoIdx)
+    }
     #expect(engine.isCardExpanded == false)
     #expect(engine.breakdownMotionStart == .distantPast)
 
@@ -824,4 +836,174 @@ func p1LexiconSearchRankingFocusSyncAndSessionIsolation() throws {
         #expect(sessionA.buffer == "")
         #expect(sessionA.mode == .pinyin)
     }
+}
+
+@Test("终审回归 P1-01：多窗口共享 LearningStore 交替上屏绝不互相覆盖学习进度")
+func p101SharedLearningStorePreventsCrossControllerOverwrite() throws {
+    let tempURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-shared-store-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    let lexicon = try Lexicon.loadBundledDefault()
+    let sharedStore = LearningStore(fileURL: tempURL)
+    let engineA = ZiguEngine(lexicon: lexicon, learningStore: sharedStore)
+    let engineB = ZiguEngine(lexicon: lexicon, learningStore: sharedStore)
+
+    // 窗口 A 练完「今天」(wygd) 并落盘
+    for ch in "jintian" { engineA.handleLetter(ch) }
+    #expect(engineA.togglePracticeMode() == .updated)
+    #expect(engineA.handleLetter("w") == .updated)
+    #expect(engineA.handleLetter("y") == .updated)
+    #expect(engineA.handleLetter("g") == .updated)
+    #expect(engineA.handleLetter("d") == .committed(text: "今天", practiced: true))
+    engineA.saveLearningHistoryImmediately()
+
+    // 窗口 B 在未重新加载磁盘的情况下随后提交「我」，绝不能用旧快照抹掉 A 的练习记录
+    for ch in "wo" { engineB.handleLetter(ch) }
+    #expect(engineB.commitSelected() == .committed(text: "我", practiced: false))
+    engineB.saveLearningHistoryImmediately()
+
+    let onDisk = sharedStore.load()
+    #expect(onDisk.radicals["wb98.ren"]?.isTaught == true)
+    #expect(onDisk.chunks["今天#wygd"]?.completed == 1)
+    #expect(onDisk.completeCommitCount == 2)
+}
+
+@Test("终审回归 P1-02/03/04/05：多音字高频首位、单音节优先、连拼边界与前缀上屏、ng 不残留 g")
+func p102To05PinyinRankingSingleSyllableJoinedPreeditAndNgDedup() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+
+    // P1-02: 多音字合并后不得挤掉高频拼音首位
+    #expect(engine.lookupCandidates(query: "shi").first?.text == "是")
+    #expect(engine.lookupCandidates(query: "di").first?.text == "第")
+    #expect(engine.lookupCandidates(query: "chi").first?.text == "吃")
+    #expect(engine.lookupCandidates(query: "dou").first?.text == "都")
+    #expect(engine.lookupCandidates(query: "na").first?.text == "那")
+    #expect(engine.lookupCandidates(query: "nei").first?.text == "内")
+    #expect(engine.lookupCandidates(query: "shi", limit: 300).contains { $0.text == "提" })
+    #expect(engine.lookupCandidates(query: "dou").contains { $0.text == "读" })
+
+    // P1-03: 完整单音节输入时高频单字排在连拼多字词之前，连拼词紧跟其后
+    let tian = engine.lookupCandidates(query: "tian")
+    #expect(tian.first?.text == "天")
+    #expect(tian.prefix(5).contains { $0.text == "提案" })
+
+    let tuan = engine.lookupCandidates(query: "tuan")
+    #expect(tuan.first?.text == "团")
+    #expect(tuan.prefix(5).contains { $0.text == "图案" })
+
+    #expect(engine.lookupCandidates(query: "chuan").first?.text == "传")
+    #expect(engine.lookupCandidates(query: "jiang").first?.text == "将")
+    #expect(engine.lookupCandidates(query: "jie").first?.text == "接")
+
+    // P1-04: 连拼歧义词保留词典真实音节边界（fang'an / dang'an）并支持前缀部分上屏
+    for ch in "fangan" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "方案")
+    #expect(engine.formattedPreedit == "fang'an")
+
+    engine.cancelComposition()
+    for ch in "dangan" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "档案")
+    #expect(engine.formattedPreedit == "dang'an")
+
+    engine.cancelComposition()
+    for ch in "fangansheji" { engine.handleLetter(ch) }
+    if let fanganIdx = engine.candidateItems.firstIndex(where: { $0.text == "方案" && $0.consumedInputLength == 6 }) {
+        #expect(engine.commitCandidate(at: fanganIdx) == .partialCommitted(text: "方案"))
+        #expect(engine.buffer == "sheji")
+        #expect(engine.candidateItems.first?.text == "设计")
+    } else {
+        Issue.record("Expected prefix candidate 「方案」[6] for fangansheji")
+    }
+
+    // P1-05: ng 整串消耗「嗯」绝不残留 g，且保留简拼词组（能够/那个）
+    engine.cancelComposition()
+    for ch in "ng" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "嗯")
+    #expect(engine.selectedCandidateItem?.consumedInputLength == 2)
+    #expect(engine.candidateItems.contains { $0.text == "能够" || $0.text == "那个" })
+    #expect(engine.forceCommitAll() == "嗯")
+    #expect(engine.buffer == "")
+}
+
+@Test("终审回归 P1-06/07 & 迁移保护 & 混合词块聚焦：赢降级、幺键名、非核心根不计入、v1备份与防覆盖")
+func p106To07MigrationSafetyAndMixedSpanFocus() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+
+    // P1-06A: 冲突字「赢」不得标为 isVerified
+    #expect(engine.entry(for: "赢")?.isVerified == false)
+
+    // P1-06B: X 键键名字「幺」(XXXX) 必须识别为 .keyName 且 isVerified == true
+    let yao = engine.entry(for: "幺")
+    #expect(yao?.wubiFull == "xxxx")
+    #expect(yao?.isVerified == true)
+    #expect(yao?.steps.map(\.root) == ["幺", "幺", "幺", "幺"])
+    if let yao, let tian = engine.entry(for: "天"), let plan = WubiPhraseCodec.plan(entries: [yao, tian]) {
+        #expect(plan[0].role == .keyName)
+        #expect(plan[1].role == .keyName)
+    } else {
+        Issue.record("Expected valid WubiPhraseCodec plan for 幺天")
+    }
+
+    // P1-07: 练「我们」时非核心根 wb98.pie（schedulable=false）绝不写入 radicals 或抬高核心根计数
+    for ch in "women" { engine.handleLetter(ch) }
+    #expect(engine.togglePracticeMode() == .updated)
+    #expect(engine.handleLetter("t") == .updated)
+    #expect(engine.handleLetter("r") == .updated)
+    #expect(engine.handleLetter("w") == .updated)
+    #expect(engine.handleLetter("u") == .committed(text: "我们", practiced: true))
+    #expect(engine.learningHistory.radicals["wb98.pie"] == nil)
+    let coreRootIDs = Set(engine.teachingCatalog.roots.map(\.rootID))
+    let taughtCore = engine.learningHistory.radicals.filter { coreRootIDs.contains($0.key) && $0.value.isTaught }.count
+    #expect(taughtCore == 0)
+
+    // P2 混合长度聚焦：学习(2字) + 输入法(3字)，点击「法」同步切到「输入法」
+    for ch in "xuexishurufa" { engine.handleLetter(ch) }
+    if engine.selectedCandidateItem?.text == "学习输入法" {
+        engine.setCardExpanded(true)
+        #expect(engine.selectFocusedChar(at: 4) == .updated)
+        #expect(engine.highlightedEntry?.char == "法")
+        #expect(engine.recommendedChunkPlan?.chunkText == "输入法")
+    }
+
+    // v1 -> v2 迁移自动备份与升版本号 + 未知未来版本/损坏文件拒绝静默覆盖
+    let tempURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-migrate-\(UUID().uuidString).json")
+    let backupURL = tempURL.appendingPathExtension("v1.bak")
+    defer {
+        try? FileManager.default.removeItem(at: tempURL)
+        try? FileManager.default.removeItem(at: backupURL)
+    }
+
+    let v1Payload = """
+    {"schemaVersion":1,"completeCommitCount":12,"practiceEntriesCount":2,"recentPracticedChunks":[],"globallyExposedChars":[],"radicals":{},"chunks":{}}
+    """
+    try Data(v1Payload.utf8).write(to: tempURL)
+    let store = LearningStore(fileURL: tempURL)
+    let migrated = store.load()
+    #expect(migrated.schemaVersion == LearningHistory.currentSchemaVersion)
+    #expect(migrated.completeCommitCount == 12)
+    #expect(FileManager.default.fileExists(atPath: backupURL.path))
+
+    // 未来 schemaVersion=99 文件必须被保护，不能被覆盖
+    let futurePayload = """
+    {"schemaVersion":99,"completeCommitCount":999,"practiceEntriesCount":0,"recentPracticedChunks":[],"globallyExposedChars":[],"radicals":{},"chunks":{}}
+    """
+    try Data(futurePayload.utf8).write(to: tempURL)
+    let futureStore = LearningStore(fileURL: tempURL)
+    _ = futureStore.load()
+    futureStore.mutate { $0.completeCommitCount = 1 }
+    futureStore.saveImmediately()
+    let rawAfterFuture = try String(contentsOf: tempURL, encoding: .utf8)
+    #expect(rawAfterFuture.contains("\"schemaVersion\":99"))
+
+    // 损坏 JSON 文件同样被保护，不能被静默覆盖
+    let corruptPayload = "{not-valid-json"
+    try Data(corruptPayload.utf8).write(to: tempURL)
+    let corruptStore = LearningStore(fileURL: tempURL)
+    _ = corruptStore.load()
+    corruptStore.mutate { $0.completeCommitCount = 5 }
+    corruptStore.saveImmediately()
+    let rawAfterCorrupt = try String(contentsOf: tempURL, encoding: .utf8)
+    #expect(rawAfterCorrupt == corruptPayload)
 }

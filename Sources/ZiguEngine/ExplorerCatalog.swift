@@ -186,8 +186,11 @@ public enum ExplorerCatalog {
 public final class ExplorerBookmarkStore: @unchecked Sendable {
     private let fileURL: URL?
     private let lock = NSLock()
+    private var memoryChars: [String] = []
 
-    public static let inMemory = ExplorerBookmarkStore(fileURL: nil)
+    public static var inMemory: ExplorerBookmarkStore {
+        ExplorerBookmarkStore(fileURL: nil)
+    }
 
     public static func defaultShared() -> ExplorerBookmarkStore {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -203,18 +206,46 @@ public final class ExplorerBookmarkStore: @unchecked Sendable {
     public func load() -> [String] {
         lock.lock()
         defer { lock.unlock() }
-        guard let url = fileURL,
-              let data = try? Data(contentsOf: url),
+        return loadLocked()
+    }
+
+    public func save(_ chars: [String]) {
+        lock.lock()
+        defer { lock.unlock() }
+        saveLocked(chars)
+    }
+
+    /// 原子读-改-写切换收藏状态，避免 IME 与 Sandbox 跨进程操作时用旧快照覆盖彼此。
+    @discardableResult
+    public func toggle(_ char: String) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        var chars = loadLocked()
+        if let idx = chars.firstIndex(of: char) {
+            chars.remove(at: idx)
+        } else {
+            chars.insert(char, at: 0)
+        }
+        saveLocked(chars)
+        return chars
+    }
+
+    private func loadLocked() -> [String] {
+        guard let url = fileURL else {
+            return memoryChars
+        }
+        guard let data = try? Data(contentsOf: url),
               let decoded = try? JSONDecoder().decode([String].self, from: data) else {
             return []
         }
         return decoded
     }
 
-    public func save(_ chars: [String]) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let url = fileURL else { return }
+    private func saveLocked(_ chars: [String]) {
+        guard let url = fileURL else {
+            memoryChars = chars
+            return
+        }
         let dir = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(chars) else { return }

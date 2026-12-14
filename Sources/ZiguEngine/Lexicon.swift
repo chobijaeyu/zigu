@@ -29,7 +29,8 @@ public final class Lexicon: Sendable {
         chMap.reserveCapacity(dataset.entries.count)
         var rankMap: [String: Int] = [:]
         rankMap.reserveCapacity(dataset.entries.count)
-        var pyIndex: [String: [CharacterEntry]] = [:]
+        var pyPrimaryIndex: [String: [CharacterEntry]] = [:]
+        var pySecondaryIndex: [String: [CharacterEntry]] = [:]
         var wbIndex: [String: [CharacterEntry]] = [:]
 
         for (idx, entry) in dataset.entries.enumerated() {
@@ -38,12 +39,30 @@ public final class Lexicon: Sendable {
                 rankMap[entry.char] = idx
             }
             for py in entry.pinyin {
-                pyIndex[py, default: []].append(entry)
+                if FullDictionaryLoader.isPrimaryPinyin(py, for: entry) {
+                    pyPrimaryIndex[py, default: []].append(entry)
+                } else {
+                    pySecondaryIndex[py, default: []].append(entry)
+                }
             }
             wbIndex[entry.wubiFull, default: []].append(entry)
             if let short = entry.wubiShort, short != entry.wubiFull {
                 wbIndex[short, default: []].append(entry)
             }
+        }
+
+        // 主读音按语料频次排在前面，多音字次读音紧随其后，杜绝冷门次读音抢占高频单字首位。
+        var pyIndex: [String: [CharacterEntry]] = [:]
+        pyIndex.reserveCapacity(max(pyPrimaryIndex.count, pySecondaryIndex.count))
+        for (py, primaries) in pyPrimaryIndex {
+            if let secondaries = pySecondaryIndex[py] {
+                pyIndex[py] = primaries + secondaries
+            } else {
+                pyIndex[py] = primaries
+            }
+        }
+        for (py, secondaries) in pySecondaryIndex where pyIndex[py] == nil {
+            pyIndex[py] = secondaries
         }
 
         // 不设 bucket.count < 10 上限，避免高频同码词组（如 QTQT 下的 猎狗/猩猩）被静默截断。

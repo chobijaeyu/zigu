@@ -36,12 +36,19 @@ public final class ZiguEngine: ObservableObject {
 
     public static let pageSize: Int = 7
 
-    /// 输入串预览：拼音候选带音节分隔符（如 `shu'ru'fa`），五笔候选或英文直接显示原始字母。
+    /// 输入串预览：拼音候选带音节分隔符（如 `shu'ru'fa`、`fang'an`），五笔候选或英文直接显示原始字母。
     public var formattedPreedit: String {
         switch inputScheme {
         case .pinyin:
-            if selectedCandidateItem?.source == .wubiExact {
-                return buffer
+            if let item = selectedCandidateItem {
+                if item.source == .wubiExact {
+                    return buffer
+                }
+                if item.source == .pinyinPhrase,
+                   item.consumedInputLength == buffer.count,
+                   let joined = lexicon.phraseDictionary.joinedPreedit(for: buffer, word: item.text) {
+                    return joined
+                }
             }
             return PinyinSegmenter.formattedPreedit(for: buffer)
         case .english: return buffer
@@ -110,7 +117,7 @@ public final class ZiguEngine: ObservableObject {
         self.learningStore = learningStore
         self.bookmarkStore = bookmarkStore
         self.clock = clock
-        self.learningHistory = learningStore.load()
+        self.learningHistory = learningStore.snapshot()
         self.bookmarkedChars = bookmarkStore.load()
     }
 
@@ -185,12 +192,14 @@ public final class ZiguEngine: ObservableObject {
     @discardableResult
     public func cycleInputScheme() -> (newScheme: InputScheme, committedRawBuffer: String?) {
         if case .chunkPractice(var session) = mode {
-            LearningPolicy.settleFocusAttempt(
-                session: &session,
-                history: &learningHistory,
-                now: clock()
-            )
-            persistHistory()
+            mutateLearningHistory {
+                LearningPolicy.settleFocusAttempt(
+                    session: &session,
+                    history: &$0,
+                    catalog: teachingCatalog,
+                    now: clock()
+                )
+            }
         }
         let raw = buffer.isEmpty ? nil : buffer
         if !buffer.isEmpty {
@@ -323,7 +332,7 @@ public final class ZiguEngine: ObservableObject {
             return .ignored
         }
         if item.isMultiChar,
-           let containingSpan = LearningPolicy.eligibleTwoCharSpans(in: item).first(where: { $0.range.contains(index) }),
+           let containingSpan = LearningPolicy.eligiblePracticeSpans(in: item).first(where: { $0.range.contains(index) }),
            selectedPracticeSpan != containingSpan {
             selectedPracticeSpan = containingSpan
             recommendedChunkPlan = LearningPolicy.chooseFocus(
@@ -477,14 +486,15 @@ public final class ZiguEngine: ObservableObject {
                     isKeyboardVisible: false
                 )
                 nextSessionID &+= 1
-                learningHistory.practiceEntriesCount += 1
                 let chunkKey = LearningPolicy.chunkStorageKey(text: plan.chunkText, slots: plan.slots)
-                var cMastery = learningHistory.chunks[chunkKey] ?? ChunkMastery()
-                cMastery.started += 1
-                learningHistory.chunks[chunkKey] = cMastery
+                mutateLearningHistory {
+                    $0.practiceEntriesCount += 1
+                    var cMastery = $0.chunks[chunkKey] ?? ChunkMastery()
+                    cMastery.started += 1
+                    $0.chunks[chunkKey] = cMastery
+                }
                 isCardExpanded = true
                 mode = .chunkPractice(session)
-                persistHistory()
                 return .updated
             }
 
@@ -526,12 +536,14 @@ public final class ZiguEngine: ObservableObject {
             return commitItem(item, practiced: false)
 
         case .chunkPractice(var session):
-            LearningPolicy.settleFocusAttempt(
-                session: &session,
-                history: &learningHistory,
-                now: clock()
-            )
-            persistHistory()
+            mutateLearningHistory {
+                LearningPolicy.settleFocusAttempt(
+                    session: &session,
+                    history: &$0,
+                    catalog: teachingCatalog,
+                    now: clock()
+                )
+            }
             return commitItem(session.plan.item, practiced: false)
         }
     }
@@ -590,24 +602,33 @@ public final class ZiguEngine: ObservableObject {
     /// 供 IME 失焦/切应用/强制取消时一次性清空会话。
     public func cancelComposition() {
         if case .chunkPractice(var session) = mode {
-            LearningPolicy.settleFocusAttempt(
-                session: &session,
-                history: &learningHistory,
-                now: clock()
-            )
-            persistHistory()
+            mutateLearningHistory {
+                LearningPolicy.settleFocusAttempt(
+                    session: &session,
+                    history: &$0,
+                    catalog: teachingCatalog,
+                    now: clock()
+                )
+            }
         }
         resetSession()
     }
 
+    /// 同步进程内共享仓储的最新学习进度（用于多宿主窗口切换时刷新本会话视图）。
+    public func refreshLearningHistory() {
+        learningHistory = learningStore.snapshot()
+    }
+
     /// 显式查字时记录曝光。
     public func recordExplicitLookupExposure(for char: String) {
-        learningHistory.markCharExposed(char, catalog: teachingCatalog)
-        persistHistory()
+        mutateLearningHistory {
+            $0.markCharExposed(char, catalog: teachingCatalog)
+        }
     }
 
     public func saveLearningHistoryImmediately() {
-        learningStore.saveImmediately(learningHistory)
+        learningStore.saveImmediately()
+        learningHistory = learningStore.snapshot()
     }
 
     public func masteryRecord(for char: String) -> MasteryRecord {
@@ -625,12 +646,7 @@ public final class ZiguEngine: ObservableObject {
     }
 
     public func toggleBookmark(for char: String) {
-        if let idx = bookmarkedChars.firstIndex(of: char) {
-            bookmarkedChars.remove(at: idx)
-        } else {
-            bookmarkedChars.insert(char, at: 0)
-        }
-        bookmarkStore.save(bookmarkedChars)
+        bookmarkedChars = bookmarkStore.toggle(char)
     }
 
     public func reloadBookmarks() {
@@ -688,8 +704,9 @@ public final class ZiguEngine: ObservableObject {
             return .partialCommitted(text: item.text)
         } else {
             if inputScheme == .pinyin {
-                learningHistory.completeCommitCount += 1
-                persistHistory()
+                mutateLearningHistory {
+                    $0.completeCommitCount += 1
+                }
             }
             resetSession()
             return .committed(text: item.text, practiced: practiced)
@@ -712,20 +729,24 @@ public final class ZiguEngine: ObservableObject {
             session.attempts[idx].completed = true
             session.lastWrongFeedback = nil
 
+            let liveHistory = learningStore.snapshot()
             if let analogy = LearningPolicy.makeTransferAnalogy(
                 slot: slot,
-                history: learningHistory,
+                history: liveHistory,
                 catalog: teachingCatalog
             ), session.cursor + 1 < session.plan.slots.count {
                 session.analogyBanner = analogy
             }
 
             if idx == session.plan.focus {
-                LearningPolicy.settleFocusAttempt(
-                    session: &session,
-                    history: &learningHistory,
-                    now: now
-                )
+                mutateLearningHistory(persist: false) {
+                    LearningPolicy.settleFocusAttempt(
+                        session: &session,
+                        history: &$0,
+                        catalog: teachingCatalog,
+                        now: now
+                    )
+                }
             }
 
             if idx + 1 < session.plan.slots.count {
@@ -733,17 +754,19 @@ public final class ZiguEngine: ObservableObject {
                 mode = .chunkPractice(session)
                 return .updated
             } else {
-                LearningPolicy.settleFocusAttempt(
-                    session: &session,
-                    history: &learningHistory,
-                    now: now
-                )
-                LearningPolicy.settleChunkCompletion(
-                    session: session,
-                    history: &learningHistory,
-                    now: now
-                )
-                persistHistory()
+                mutateLearningHistory {
+                    LearningPolicy.settleFocusAttempt(
+                        session: &session,
+                        history: &$0,
+                        catalog: teachingCatalog,
+                        now: now
+                    )
+                    LearningPolicy.settleChunkCompletion(
+                        session: session,
+                        history: &$0,
+                        now: now
+                    )
+                }
                 return commitItem(session.plan.item, practiced: true)
             }
         } else {
@@ -759,12 +782,14 @@ public final class ZiguEngine: ObservableObject {
     }
 
     private func exitChunkPracticeToBrowse(_ session: inout ChunkSession) {
-        LearningPolicy.settleFocusAttempt(
-            session: &session,
-            history: &learningHistory,
-            now: clock()
-        )
-        persistHistory()
+        mutateLearningHistory {
+            LearningPolicy.settleFocusAttempt(
+                session: &session,
+                history: &$0,
+                catalog: teachingCatalog,
+                now: clock()
+            )
+        }
         mode = .pinyin
         isCardExpanded = false
         refreshChunkRecommendation()
@@ -847,7 +872,7 @@ public final class ZiguEngine: ObservableObject {
         mastery[char] = record
     }
 
-    private func persistHistory() {
-        learningStore.scheduleSave(learningHistory)
+    private func mutateLearningHistory(persist: Bool = true, _ body: (inout LearningHistory) -> Void) {
+        learningHistory = learningStore.mutate(persist: persist, body)
     }
 }
