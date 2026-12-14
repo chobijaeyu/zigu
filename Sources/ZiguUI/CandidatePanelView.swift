@@ -90,6 +90,22 @@ public struct CandidatePanelView: View {
 
             Spacer(minLength: 8)
 
+            if let formula = item.wubiPhraseFormula {
+                HStack(spacing: 3) {
+                    Text("词码")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(formula)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(Color.orange)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule().fill(Color.orange.opacity(0.10))
+                )
+            }
+
             Text("[ / ] 切字")
                 .font(.system(size: 9.5))
                 .foregroundStyle(.secondary.opacity(0.8))

@@ -16,17 +16,20 @@ public struct PhraseEntry: Equatable, Sendable {
 public final class PhraseDictionary: Sendable {
     private let exactBySyllables: [String: [PhraseEntry]]
     private let byInitials: [String: [PhraseEntry]]
+    public let allPhrases: [PhraseEntry]
     public let phraseCount: Int
 
-    public static let empty = PhraseDictionary(exactBySyllables: [:], byInitials: [:], phraseCount: 0)
+    public static let empty = PhraseDictionary(exactBySyllables: [:], byInitials: [:], allPhrases: [], phraseCount: 0)
 
     public init(
         exactBySyllables: [String: [PhraseEntry]],
         byInitials: [String: [PhraseEntry]],
+        allPhrases: [PhraseEntry] = [],
         phraseCount: Int
     ) {
         self.exactBySyllables = exactBySyllables
         self.byInitials = byInitials
+        self.allPhrases = allPhrases
         self.phraseCount = phraseCount
     }
 
@@ -43,6 +46,8 @@ public final class PhraseDictionary: Sendable {
         exact.reserveCapacity(36_000)
         var initials: [String: [PhraseEntry]] = [:]
         initials.reserveCapacity(16_000)
+        var all: [PhraseEntry] = []
+        all.reserveCapacity(45_000)
         var count = 0
 
         for rawLine in content.split(whereSeparator: \.isNewline) {
@@ -56,6 +61,7 @@ public final class PhraseDictionary: Sendable {
             let entry = PhraseEntry(word: word, weight: weight)
 
             exact[pyKey, default: []].append(entry)
+            all.append(entry)
             count += 1
 
             // 为前 20,000 高频词建声母简拼索引（如 `ni hao -> nh`, `shu ru fa -> srf`），每组最多留 6 个高频词
@@ -75,7 +81,7 @@ public final class PhraseDictionary: Sendable {
             }
         }
 
-        return PhraseDictionary(exactBySyllables: exact, byInitials: initials, phraseCount: count)
+        return PhraseDictionary(exactBySyllables: exact, byInitials: initials, allPhrases: all, phraseCount: count)
     }
 
     /// 精确音节序列匹配（如 `["shu", "ru", "fa"] -> [输入法]`）。
