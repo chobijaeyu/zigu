@@ -56,11 +56,6 @@ public enum PinyinSegmenter {
         public let isCompleteSyllable: Bool
     }
 
-    /// 判断整个输入串是否是一个完整合法的单音节拼音。
-    public static func isValidSyllable(_ text: String) -> Bool {
-        validSyllables.contains(text.lowercased())
-    }
-
     /// 动态规划最优拼音切分：优先切出完整音节，其次接受末尾未输完前缀或声母简拼。
     public static func segment(_ input: String) -> [SegmentToken] {
         let lower = input.lowercased()

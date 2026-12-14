@@ -99,17 +99,6 @@ public final class PhraseDictionary: Sendable {
         return Array(list.prefix(limit))
     }
 
-    /// Viterbi 动态规划整句组词：保留兼容旧接口。
-    public func composeSentence(
-        tokens: [PinyinSegmenter.SegmentToken],
-        topSingleChar: (String) -> (char: String, freq: Int)?
-    ) -> (text: String, score: Int)? {
-        guard let detailed = composeDetailed(tokens: tokens, topSingleChar: topSingleChar) else {
-            return nil
-        }
-        return (detailed.text, detailed.score)
-    }
-
     /// Viterbi 动态规划整句组词（带真实 DP 词块边界 `ChunkSpan`，以汉字 `Character` 偏移计算）。
     public func composeDetailed(
         tokens: [PinyinSegmenter.SegmentToken],
