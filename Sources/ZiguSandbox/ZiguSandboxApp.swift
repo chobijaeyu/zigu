@@ -11,7 +11,7 @@ struct ZiguSandboxApp: App {
     var body: some Scene {
         WindowGroup("字骨 · Zigu Sandbox") {
             SandboxContentView(viewModel: viewModel, engine: viewModel.engine)
-                .frame(minWidth: 680, minHeight: 480)
+                .frame(minWidth: 700, minHeight: 490)
         }
         .windowResizability(.contentSize)
     }
@@ -26,9 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 final class SandboxViewModel: ObservableObject {
     let engine: ZiguEngine
+    let animationLabModel: SplitAnimationLabModel
     @Published var committedText: String = ""
     @Published var statusBanner: String = "←/→ 选字 · ↓/↑ 展开收起拆字卡 · Tab 原地跟打 · Space 上屏"
     @Published var showWubiMap: Bool = false
+    @Published var showAnimationLab: Bool = false
     private var keyMonitor: Any?
 
     let quickSamples: [(label: String, pinyin: String)] = [
@@ -43,8 +45,19 @@ final class SandboxViewModel: ObservableObject {
     ]
 
     init() {
-        self.engine = (try? ZiguEngine.loadBundledDefault())
+        let loaded = (try? ZiguEngine.loadBundledDefault())
             ?? ZiguEngine(dataset: WubiSchemaDataset(schemaName: "98版五笔", version: "empty", entries: []))
+        self.engine = loaded
+        self.animationLabModel = SplitAnimationLabModel(entries: loaded.allEntries)
+    }
+
+    func openAnimationLab(for char: String? = nil) {
+        if let char, animationLabModel.sampleEntries.contains(where: { $0.char == char }) {
+            animationLabModel.selectCharacter(char)
+        } else {
+            animationLabModel.replay()
+        }
+        showAnimationLab = true
     }
 
     func clearAll() {
@@ -64,13 +77,33 @@ final class SandboxViewModel: ObservableObject {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
+
             if self.showWubiMap {
-                if event.keyCode == 53 { // Esc closes map sheet
+                if event.keyCode == 53 {
                     self.showWubiMap = false
                     return nil
                 }
                 return event
             }
+
+            if self.showAnimationLab {
+                switch event.keyCode {
+                case 53: // Esc
+                    self.showAnimationLab = false
+                    return nil
+                case 49: // Space replays animation
+                    self.animationLabModel.replay()
+                    return nil
+                default:
+                    if let chars = event.charactersIgnoringModifiers {
+                        if chars == "1" { self.animationLabModel.selectStyle(.arcDrop); return nil }
+                        if chars == "2" { self.animationLabModel.selectStyle(.magneticSnap); return nil }
+                        if chars == "3" { self.animationLabModel.selectStyle(.beamTrace); return nil }
+                    }
+                    return event
+                }
+            }
+
             if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
                 return event
             }
@@ -208,24 +241,29 @@ struct SandboxContentView: View {
                 viewModel.showWubiMap = false
             }
         }
+        .sheet(isPresented: $viewModel.showAnimationLab) {
+            SplitAnimationLabView(model: viewModel.animationLabModel) {
+                viewModel.showAnimationLab = false
+            }
+        }
         .onAppear { viewModel.installKeyMonitor() }
         .onDisappear { viewModel.removeKeyMonitor() }
     }
 
     private var headerBar: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text("字骨 · Zigu")
                         .font(.system(size: 19, weight: .bold))
-                    Text("v0.2 原生横排")
+                    Text("v0.3 动效实验")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Color.accentColor.opacity(0.12)))
                 }
-                Text("默认紧凑不挡视线，按 ↓ 或 Tab 在下方展开拆字卡与键位区位规律")
+                Text("默认紧凑不挡视线，按 ↓ 或 Tab 展开拆字卡，点右侧体验 3 种拆字落键动效")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
@@ -235,10 +273,16 @@ struct SandboxContentView: View {
                 .toggleStyle(.checkbox)
                 .font(.system(size: 11.5))
 
-            Button("五笔 2 分钟地图") {
-                viewModel.showWubiMap = true
+            Button("拆字动效实验室") {
+                viewModel.openAnimationLab(for: engine.highlightedEntry?.char)
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+
+            Button("2 分钟地图") {
+                viewModel.showWubiMap = true
+            }
+            .buttonStyle(.bordered)
             .controlSize(.small)
 
             Button("清空") {
