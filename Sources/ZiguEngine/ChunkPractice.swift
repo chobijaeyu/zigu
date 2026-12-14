@@ -11,7 +11,7 @@ public struct ChunkSpan: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// 词组取码槽位的角色分类：只有经审核的 `.radical` 槽位才能参与字根迁移记分。
+/// 词组取码槽位的角色分类：只有经审核的 `.radical` 槽位才能参与字根记账。
 public enum StepRole: String, Codable, Equatable, Hashable, Sendable {
     case radical
     case recognition
@@ -98,7 +98,7 @@ public struct PracticeSlot: Equatable, Hashable, Sendable {
     }
 }
 
-/// 冻结的练块计划：按 Tab 瞬间锁定原候选、原拼音、词块范围、4 格取码与唯一焦点格。
+/// 冻结的练块计划：进入跟打瞬间锁定原候选、原拼音、词块范围、4 格取码与焦点格。
 public struct ChunkPracticePlan: Equatable, Hashable, Sendable {
     public let item: CandidateItem
     public let buffer: String
@@ -106,10 +106,6 @@ public struct ChunkPracticePlan: Equatable, Hashable, Sendable {
     public let span: ChunkSpan
     public let slots: [PracticeSlot]
     public let focus: Int
-    public let score: Int
-    public let isTransferOpportunity: Bool
-    public let isFirstTimeTeachingRoot: Bool
-    public let isNewChunk: Bool
     public let chunkText: String
     public let chunkCode: String
 
@@ -123,11 +119,7 @@ public struct ChunkPracticePlan: Equatable, Hashable, Sendable {
         generation: UInt64,
         span: ChunkSpan,
         slots: [PracticeSlot],
-        focus: Int,
-        score: Int,
-        isTransferOpportunity: Bool,
-        isFirstTimeTeachingRoot: Bool,
-        isNewChunk: Bool
+        focus: Int
     ) {
         self.item = item
         self.buffer = buffer
@@ -135,10 +127,6 @@ public struct ChunkPracticePlan: Equatable, Hashable, Sendable {
         self.span = span
         self.slots = slots
         self.focus = focus
-        self.score = score
-        self.isTransferOpportunity = isTransferOpportunity
-        self.isFirstTimeTeachingRoot = isFirstTimeTeachingRoot
-        self.isNewChunk = isNewChunk
         let chars = Array(item.text)
         let clampedLower = max(0, min(span.range.lowerBound, chars.count))
         let clampedUpper = max(clampedLower, min(span.range.upperBound, chars.count))
@@ -147,54 +135,24 @@ public struct ChunkPracticePlan: Equatable, Hashable, Sendable {
     }
 }
 
-/// 帮助等级：严格单调递增，一旦给出提示即冻结记录，不能通过重新计时抹除。
-public enum AidLevel: Int, Codable, Equatable, Hashable, Comparable, Sendable {
-    case none = 0
-    case root = 1
-    case zone = 2
-    case key = 3
-
-    public static func < (lhs: AidLevel, rhs: AidLevel) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
-
-    public var next: AidLevel {
-        switch self {
-        case .none: return .root
-        case .root: return .zone
-        case .zone: return .key
-        case .key:  return .key
-        }
-    }
-}
-
-/// 单个槽位的作答证据（首键只写一次，保留首次落键前给出的最高帮助等级）。
+/// 单个槽位的跟打状态。
 public struct SlotAttempt: Equatable, Hashable, Sendable {
     public var firstKey: String?
-    public var aidBeforeFirst: AidLevel
-    public var revisited: Bool
     public var wrongCount: Int
-    public var latencyMS: Int?
     public var completed: Bool
 
     public init(
         firstKey: String? = nil,
-        aidBeforeFirst: AidLevel = .none,
-        revisited: Bool = false,
         wrongCount: Int = 0,
-        latencyMS: Int? = nil,
         completed: Bool = false
     ) {
         self.firstKey = firstKey
-        self.aidBeforeFirst = aidBeforeFirst
-        self.revisited = revisited
         self.wrongCount = wrongCount
-        self.latencyMS = latencyMS
         self.completed = completed
     }
 }
 
-/// 字根或词块的 4 阶段熟练度。
+/// 字根或词块的熟练度阶段。
 public enum LearningStage: String, Codable, Equatable, Hashable, Sendable {
     case intro       // 初识
     case familiar    // 熟悉
@@ -211,11 +169,9 @@ public enum LearningStage: String, Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// 迷你键盘的单一受控视觉出口：绝不泄露未来键或顺序徽标。
+/// 迷你键盘的单一受控视觉出口：默认隐藏，仅在用户主动按 ↓ 看键位时高亮当前目标键。
 public enum KeyboardCue: Equatable, Hashable, Sendable {
     case hidden
-    case neutral(showZoneAnchors: Bool)
-    case zone(WubiZone, showZoneAnchors: Bool)
     case key(String, zone: WubiZone, showZoneAnchors: Bool)
 }
 
@@ -232,65 +188,48 @@ public struct WrongKeyFeedback: Equatable, Hashable, Sendable {
     }
 }
 
-/// 统一展示模型：透明引导模式直接展示「为什么这么拆 + 同区 5 键对照」；盲打自测模式按 AidLevel 逐层揭示。
+/// 透明跟打展示模型：直接展示当前词块四码、诚实规则说明、错键诊断与按需展开的键位提示。
 public struct HintPresentation: Equatable, Hashable, Sendable {
-    public let stage: LearningStage
-    public let aidLevel: AidLevel
     public let activeSlotIndex: Int
-    public let slotDisplays: [String]          // 例如 ["✓", "W", "□", "□"] 或 ["✓", "□", "□", "□"]
-    public let headline: String                // 例如 "二字词各取前2码：「今」第1码拆出「人」"
-    public let subline: String?                // 例如 "撇区第4位：撇捺撑开的「人/单人旁亻/八」专属位"
-    public let zoneContrast: String?           // 例如 "禾T · 白R · 月E · [人W] · 金Q"
-    public let analogyNote: String?            // 仅在答对后显示，例如 "「认」的右边，也是「今」上面的那个人"
+    public let slotDisplays: [String]
+    public let headline: String
+    public let subline: String?
+    public let analogyNote: String?
     public let wrongFeedback: WrongKeyFeedback?
     public let keyboardCue: KeyboardCue
-    public let revealedKey: String?            // 仅当 aidLevel == .key 时非空
-    public let revealedZone: WubiZone?         // 仅当 aidLevel >= .zone 时非空
-    public let revealedRoot: String?           // 仅当 aidLevel >= .root 时非空
+    public let revealedKey: String?
+    public let revealedZone: WubiZone?
 
     public init(
-        stage: LearningStage,
-        aidLevel: AidLevel,
         activeSlotIndex: Int,
         slotDisplays: [String],
         headline: String,
         subline: String?,
-        zoneContrast: String? = nil,
         analogyNote: String?,
         wrongFeedback: WrongKeyFeedback?,
         keyboardCue: KeyboardCue,
         revealedKey: String?,
-        revealedZone: WubiZone?,
-        revealedRoot: String?
+        revealedZone: WubiZone?
     ) {
-        self.stage = stage
-        self.aidLevel = aidLevel
         self.activeSlotIndex = activeSlotIndex
         self.slotDisplays = slotDisplays
         self.headline = headline
         self.subline = subline
-        self.zoneContrast = zoneContrast
         self.analogyNote = analogyNote
         self.wrongFeedback = wrongFeedback
         self.keyboardCue = keyboardCue
         self.revealedKey = revealedKey
         self.revealedZone = revealedZone
-        self.revealedRoot = revealedRoot
     }
 }
 
-/// 整句练块运行态快照：冻结原候选、当前槽位游标、各格证据与停顿计时状态。
+/// 整句练块运行态快照：冻结原候选、当前槽位游标与各格状态。
 public struct ChunkSession: Equatable, Hashable, Sendable {
     public let sessionID: UInt64
     public let plan: ChunkPracticePlan
-    public let isGuidedPractice: Bool
     public var isKeyboardVisible: Bool
     public var cursor: Int
     public var attempts: [SlotAttempt]
-    public var currentAid: AidLevel
-    public var slotEnteredAt: Date
-    public var slotRevision: UInt64
-    public var focusEligibleAtEntry: Bool
     public var focusSettled: Bool
     public var analogyBanner: String?
     public var lastWrongFeedback: WrongKeyFeedback?
@@ -303,28 +242,16 @@ public struct ChunkSession: Equatable, Hashable, Sendable {
     public init(
         sessionID: UInt64,
         plan: ChunkPracticePlan,
-        slotEnteredAt: Date,
-        initialAid: AidLevel,
-        focusEligibleAtEntry: Bool,
-        isGuidedPractice: Bool = false,
         isKeyboardVisible: Bool = false
     ) {
         self.sessionID = sessionID
         self.plan = plan
-        self.isGuidedPractice = isGuidedPractice
         self.isKeyboardVisible = isKeyboardVisible
         self.cursor = 0
         self.attempts = Array(repeating: SlotAttempt(), count: plan.slots.count)
-        self.currentAid = initialAid
-        self.slotEnteredAt = slotEnteredAt
-        self.slotRevision = 1
-        self.focusEligibleAtEntry = focusEligibleAtEntry
         self.focusSettled = false
         self.analogyBanner = nil
         self.lastWrongFeedback = nil
-        if !self.attempts.isEmpty {
-            self.attempts[0].aidBeforeFirst = initialAid
-        }
     }
 }
 
@@ -485,4 +412,3 @@ public final class TeachingCatalog: Sendable {
         slots.filter { $0.schedulable && $0.rootID == rootID }
     }
 }
-

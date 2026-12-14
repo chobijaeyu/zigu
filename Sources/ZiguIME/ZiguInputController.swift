@@ -33,7 +33,6 @@ final class ZiguInputController: IMKInputController {
     }()
 
     private var pendingSoloShiftKeyCode: UInt16?
-    private var hintTimer: Timer?
 
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask.keyDown.rawValue | NSEvent.EventTypeMask.flagsChanged.rawValue)
@@ -42,7 +41,6 @@ final class ZiguInputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         pendingSoloShiftKeyCode = nil
-        stopHintTimer()
         engine.setInputScheme(Self.sharedInputScheme)
         engine.reloadBookmarks()
         windowController.hide()
@@ -51,7 +49,6 @@ final class ZiguInputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         pendingSoloShiftKeyCode = nil
-        stopHintTimer()
         engine.cancelComposition()
         windowController.hide()
         windowController.hideModeToast()
@@ -59,7 +56,6 @@ final class ZiguInputController: IMKInputController {
     }
 
     override func commitComposition(_ sender: Any!) {
-        stopHintTimer()
         guard let client = sender as? IMKTextInput else { return }
         if let committed = engine.forceCommitAll() {
             client.insertText(committed, replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -84,7 +80,6 @@ final class ZiguInputController: IMKInputController {
                     pendingSoloShiftKeyCode = event.keyCode
                 } else if activeMods.isEmpty, pendingSoloShiftKeyCode == event.keyCode {
                     pendingSoloShiftKeyCode = nil
-                    stopHintTimer()
                     let result = engine.cycleInputScheme()
                     Self.sharedInputScheme = result.newScheme
                     if let raw = result.committedRawBuffer, !raw.isEmpty {
@@ -243,17 +238,15 @@ final class ZiguInputController: IMKInputController {
         }
     }
 
-    // MARK: - Sync marked text, floating panel & hint timer
+    // MARK: - Sync marked text & floating panel
 
     private func apply(action: EngineAction, client: IMKTextInput) {
         switch action {
         case .committed(let text, _):
-            stopHintTimer()
             client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
             windowController.hide()
 
         case .partialCommitted(let text):
-            stopHintTimer()
             client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
             let preedit = engine.formattedPreedit
             let marked = NSAttributedString(
@@ -269,7 +262,6 @@ final class ZiguInputController: IMKInputController {
 
         case .updated:
             if engine.buffer.isEmpty {
-                stopHintTimer()
                 client.setMarkedText(
                     "",
                     selectionRange: NSRange(location: 0, length: 0),
@@ -290,43 +282,11 @@ final class ZiguInputController: IMKInputController {
                     replacementRange: NSRange(location: NSNotFound, length: 0)
                 )
                 windowController.update(anchorRect: cursorRect(for: client))
-                syncHintTimer()
             }
 
         case .ignored:
             break
         }
-    }
-
-    private func syncHintTimer() {
-        guard case .chunkPractice = engine.mode else {
-            stopHintTimer()
-            return
-        }
-        if hintTimer == nil {
-            let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                guard case .chunkPractice(let current) = self.engine.mode else {
-                    self.stopHintTimer()
-                    return
-                }
-                let result = self.engine.tickHintElapsed(
-                    sessionID: current.sessionID,
-                    slotIndex: current.cursor,
-                    revision: current.slotRevision
-                )
-                if result == .updated, let client = self.client() {
-                    self.windowController.update(anchorRect: self.cursorRect(for: client))
-                }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            hintTimer = timer
-        }
-    }
-
-    private func stopHintTimer() {
-        hintTimer?.invalidate()
-        hintTimer = nil
     }
 
     private func cursorRect(for client: IMKTextInput) -> NSRect {

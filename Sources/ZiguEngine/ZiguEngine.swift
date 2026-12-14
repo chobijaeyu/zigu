@@ -3,7 +3,7 @@ import Foundation
 /// 字骨核心输入与教学引擎（纯 Swift，无 UI 依赖，可直接复用至 IMKit 与沙盒）。
 /// - 单字层：O(1) 哈希索引合并精选拆字库（wubi98_starter.json）与 20,895 字全量 98 五笔词典（wubi98_full.tsv）
 /// - 词组/整句层：内置纯 Swift 拼音音节切分器 + 45,000 高频词组库（pinyin_phrases.tsv）+ Viterbi 动态规划整句组词（带真实词块边界）
-/// - 冷启动教学层：一句只练一块、一块只独立想一个键、字根/词块双账本与防泄题统一展示出口
+/// - 透明跟打教学层：一句练一块、诚实规则说明、按需展开键位与字根/词块轻量账本
 public final class ZiguEngine: ObservableObject {
     public let lexicon: Lexicon
     public var schemaName: String { lexicon.schemaName }
@@ -27,11 +27,7 @@ public final class ZiguEngine: ObservableObject {
     @Published public private(set) var mastery: [String: MasteryRecord] = [:]
     @Published public private(set) var learningHistory: LearningHistory
     @Published public private(set) var isCardExpanded: Bool = false
-    @Published public var autoExpandTricky: Bool = false
     @Published public var guidedColdStartEnabled: Bool = true
-    @Published public var transparentGuidanceMode: Bool = true {
-        didSet { refreshChunkRecommendation() }
-    }
     @Published public var showCompanionHint: Bool = true
     @Published public private(set) var bookmarkedChars: [String] = []
     @Published public private(set) var breakdownMotionStart: Date = .distantPast
@@ -95,17 +91,14 @@ public final class ZiguEngine: ObservableObject {
         }
     }
 
-    /// 练块模式下的统一展示模型（默认透明原理解释；关闭透明模式后自动切换为防泄题盲打）。
+    /// 练块模式下的透明展示模型。
     public var currentHintPresentation: HintPresentation? {
         guard case .chunkPractice(let session) = mode else { return nil }
         return LearningPolicy.presentation(
             session: session,
-            history: learningHistory,
-            catalog: teachingCatalog,
-            transparentMode: transparentGuidanceMode
+            catalog: teachingCatalog
         )
     }
-
 
     public init(
         lexicon: Lexicon,
@@ -145,12 +138,6 @@ public final class ZiguEngine: ObservableObject {
             bookmarkStore: bookmarkStore,
             clock: clock
         )
-    }
-
-    // MARK: - 单字检索（保留兼容接口）
-
-    public func lookup(query: String, limit: Int = 24) -> [CharacterEntry] {
-        CandidateSearch.lookupSingleChars(query: query, lexicon: lexicon, limit: limit)
     }
 
     // MARK: - 统一词组 / 整句 / 98 五笔检索
@@ -201,7 +188,6 @@ public final class ZiguEngine: ObservableObject {
             LearningPolicy.settleFocusAttempt(
                 session: &session,
                 history: &learningHistory,
-                catalog: teachingCatalog,
                 now: clock()
             )
             persistHistory()
@@ -213,7 +199,6 @@ public final class ZiguEngine: ObservableObject {
         inputScheme = inputScheme.next
         return (inputScheme, raw)
     }
-
 
     // MARK: - 键盘事件驱动状态机
 
@@ -275,21 +260,12 @@ public final class ZiguEngine: ObservableObject {
 
         case .chunkPractice(var session):
             if session.cursor == 0 {
-                exitChunkPracticeToBrowse(&session, countDismissal: true)
+                exitChunkPracticeToBrowse(&session)
                 return .updated
             }
             session.cursor -= 1
-            session.attempts[session.cursor].revisited = true
             session.attempts[session.cursor].completed = false
-            session.slotEnteredAt = clock()
-            session.slotRevision &+= 1
             session.lastWrongFeedback = nil
-            let (_, initAid) = LearningPolicy.initialStageAndAid(
-                for: session.cursor,
-                plan: session.plan,
-                history: learningHistory
-            )
-            session.currentAid = max(session.attempts[session.cursor].aidBeforeFirst, initAid)
             mode = .chunkPractice(session)
             return .updated
         }
@@ -304,7 +280,6 @@ public final class ZiguEngine: ObservableObject {
         selectedPracticeSpan = nil
         syncFocusedCharForCurrentCandidate()
         refreshChunkRecommendation()
-        syncAutoExpandIfNeeded()
         if isCardExpanded, highlightedEntry?.char != previousChar {
             replayBreakdownAnimation()
         }
@@ -319,7 +294,6 @@ public final class ZiguEngine: ObservableObject {
         selectedPracticeSpan = nil
         syncFocusedCharForCurrentCandidate()
         refreshChunkRecommendation()
-        syncAutoExpandIfNeeded()
         if isCardExpanded, highlightedEntry?.char != previousChar {
             replayBreakdownAnimation()
         }
@@ -334,7 +308,6 @@ public final class ZiguEngine: ObservableObject {
         selectedPracticeSpan = nil
         syncFocusedCharForCurrentCandidate()
         refreshChunkRecommendation()
-        syncAutoExpandIfNeeded()
         if isCardExpanded, highlightedEntry?.char != previousChar {
             replayBreakdownAnimation()
         }
@@ -359,9 +332,7 @@ public final class ZiguEngine: ObservableObject {
                 generation: compositionGeneration,
                 history: learningHistory,
                 catalog: teachingCatalog,
-                now: clock(),
-                preferredSpan: containingSpan,
-                requireScoreThreshold: false
+                preferredSpan: containingSpan
             )
         }
         guard focusedCharIndex != index else {
@@ -405,9 +376,7 @@ public final class ZiguEngine: ObservableObject {
             generation: compositionGeneration,
             history: learningHistory,
             catalog: teachingCatalog,
-            now: clock(),
-            preferredSpan: span,
-            requireScoreThreshold: false
+            preferredSpan: span
         )
         return .updated
     }
@@ -420,7 +389,7 @@ public final class ZiguEngine: ObservableObject {
             if case .wubiPractice = mode {
                 mode = .pinyin
             } else if case .chunkPractice(var session) = mode {
-                exitChunkPracticeToBrowse(&session, countDismissal: true)
+                exitChunkPracticeToBrowse(&session)
             }
         }
         isCardExpanded = expanded
@@ -457,74 +426,23 @@ public final class ZiguEngine: ObservableObject {
             mode = .pinyin
             return .updated
         case .chunkPractice(var session):
-            exitChunkPracticeToBrowse(&session, countDismissal: true)
+            exitChunkPracticeToBrowse(&session)
             return .updated
         }
     }
 
-    /// 练块模式下按 ↓ 或点「提示」：跟打模式切换迷你键盘显示；回忆模式仅对当前槽位升一级帮助（无 → 根 → 区 → 键）。
+    /// 练块模式下按 ↓ 或点「看键位」：切换迷你键盘显示。
     @discardableResult
     public func requestHintStep() -> EngineAction {
         guard case .chunkPractice(var session) = mode else { return .ignored }
-        if session.isGuidedPractice {
-            session.isKeyboardVisible.toggle()
-            mode = .chunkPractice(session)
-            return .updated
-        }
-        let nextAid = session.currentAid.next
-        guard nextAid != session.currentAid else { return .updated }
-        session.currentAid = nextAid
-        if session.attempts[session.cursor].firstKey == nil {
-            session.attempts[session.cursor].aidBeforeFirst = max(session.attempts[session.cursor].aidBeforeFirst, nextAid)
-        }
-        if session.cursor == session.plan.focus, let slot = session.activeSlot {
-            learningHistory.markCharExposed(slot.char, catalog: teachingCatalog)
-        }
+        session.isKeyboardVisible.toggle()
         mode = .chunkPractice(session)
         return .updated
     }
 
-    /// 计时器回调：按当前槽位已停顿时间推进渐进提示（带 generation / sessionID / slot / revision 过期校验）。
-    @discardableResult
-    public func tickHintElapsed(
-        generation: UInt64? = nil,
-        sessionID: UInt64? = nil,
-        slotIndex: Int? = nil,
-        revision: UInt64? = nil
-    ) -> EngineAction {
-        guard case .chunkPractice(var session) = mode else { return .ignored }
-        if let generation, generation != compositionGeneration { return .ignored }
-        if let sessionID, sessionID != session.sessionID { return .ignored }
-        if let slotIndex, slotIndex != session.cursor { return .ignored }
-        if let revision, revision != session.slotRevision { return .ignored }
-
-        let elapsedMS = max(0, Int(clock().timeIntervalSince(session.slotEnteredAt) * 1000))
-        let (stage, _) = LearningPolicy.initialStageAndAid(
-            for: session.cursor,
-            plan: session.plan,
-            history: learningHistory
-        )
-        let upgraded = LearningPolicy.timedAidLevel(
-            stage: stage,
-            elapsedMS: elapsedMS,
-            currentAid: session.currentAid
-        )
-        guard upgraded != session.currentAid else { return .ignored }
-
-        session.currentAid = upgraded
-        if session.attempts[session.cursor].firstKey == nil {
-            session.attempts[session.cursor].aidBeforeFirst = max(session.attempts[session.cursor].aidBeforeFirst, upgraded)
-        }
-        if session.cursor == session.plan.focus, upgraded > .none, let slot = session.activeSlot {
-            learningHistory.markCharExposed(slot.char, catalog: teachingCatalog)
-        }
-        mode = .chunkPractice(session)
-        return .updated
-    }
-
-    /// Tab 键：
-    /// - 完整多字拼音候选：若存在合格双字块，进入 `.chunkPractice(ChunkSession)`（冻结整句与焦点块）；
-    /// - 单字候选：沿用单字 `.wubiPractice`；
+    /// 切换跟打模式：
+    /// - 完整多字拼音候选：若存在合格词块，进入 `.chunkPractice(ChunkSession)`（冻结整句与焦点块）；
+    /// - 单字候选：进入单字 `.wubiPractice`；
     /// - 已在练习态：退出回到原候选浏览。
     @discardableResult
     public func togglePracticeMode() -> EngineAction {
@@ -532,7 +450,6 @@ public final class ZiguEngine: ObservableObject {
         case .pinyin:
             guard let item = selectedCandidateItem else { return .ignored }
 
-            // 完整多字拼音候选优先走整句练块闭环
             if guidedColdStartEnabled,
                inputScheme == .pinyin,
                item.isMultiChar,
@@ -543,12 +460,9 @@ public final class ZiguEngine: ObservableObject {
                     generation: compositionGeneration,
                     history: learningHistory,
                     catalog: teachingCatalog,
-                    now: clock(),
-                    preferredSpan: selectedPracticeSpan,
-                    requireScoreThreshold: false
+                    preferredSpan: selectedPracticeSpan
                 )
                 guard let plan else {
-                    // 多字无合格双字块时，仅展开查字，不开旧单字跟打以免丢整句
                     isCardExpanded = true
                     if let entry = highlightedEntry {
                         recordExplicitLookupExposure(for: entry.char)
@@ -557,23 +471,9 @@ public final class ZiguEngine: ObservableObject {
                     return .updated
                 }
 
-                let now = clock()
-                let (_, computedAid) = LearningPolicy.initialStageAndAid(
-                    for: 0,
-                    plan: plan,
-                    history: learningHistory
-                )
-                let initialAid: AidLevel = transparentGuidanceMode ? .key : computedAid
-                let focusEligible = !transparentGuidanceMode
-                    && plan.isTransferOpportunity
-                    && !learningHistory.globallyExposedChars.contains(plan.focusSlot.char)
                 let session = ChunkSession(
                     sessionID: nextSessionID,
                     plan: plan,
-                    slotEnteredAt: now,
-                    initialAid: initialAid,
-                    focusEligibleAtEntry: focusEligible,
-                    isGuidedPractice: transparentGuidanceMode,
                     isKeyboardVisible: false
                 )
                 nextSessionID &+= 1
@@ -582,16 +482,12 @@ public final class ZiguEngine: ObservableObject {
                 var cMastery = learningHistory.chunks[chunkKey] ?? ChunkMastery()
                 cMastery.started += 1
                 learningHistory.chunks[chunkKey] = cMastery
-                if plan.focus == 0 && initialAid > .none {
-                    learningHistory.markCharExposed(plan.focusSlot.char, catalog: teachingCatalog)
-                }
                 isCardExpanded = true
                 mode = .chunkPractice(session)
                 persistHistory()
                 return .updated
             }
 
-            // 单字候选沿用原单字跟打路径
             guard !item.isMultiChar, let entry = highlightedEntry else {
                 isCardExpanded = true
                 return .updated
@@ -609,7 +505,7 @@ public final class ZiguEngine: ObservableObject {
             return .updated
 
         case .chunkPractice(var session):
-            exitChunkPracticeToBrowse(&session, countDismissal: true)
+            exitChunkPracticeToBrowse(&session)
             return .updated
         }
     }
@@ -630,11 +526,9 @@ public final class ZiguEngine: ObservableObject {
             return commitItem(item, practiced: false)
 
         case .chunkPractice(var session):
-            // 练到一半按空格/回车/宿主 commitComposition：先结算已发生证据，再完整提交原候选！
             LearningPolicy.settleFocusAttempt(
                 session: &session,
                 history: &learningHistory,
-                catalog: teachingCatalog,
                 now: clock()
             )
             persistHistory()
@@ -680,7 +574,7 @@ public final class ZiguEngine: ObservableObject {
             mode = .pinyin
             return .updated
         case .chunkPractice(var session):
-            exitChunkPracticeToBrowse(&session, countDismissal: true)
+            exitChunkPracticeToBrowse(&session)
             return .updated
         case .pinyin:
             if isCardExpanded {
@@ -693,13 +587,12 @@ public final class ZiguEngine: ObservableObject {
         }
     }
 
-    /// 供 IME 失焦/切应用/强制取消时一次性清空会话并失效所有过期计时回调。
+    /// 供 IME 失焦/切应用/强制取消时一次性清空会话。
     public func cancelComposition() {
         if case .chunkPractice(var session) = mode {
             LearningPolicy.settleFocusAttempt(
                 session: &session,
                 history: &learningHistory,
-                catalog: teachingCatalog,
                 now: clock()
             )
             persistHistory()
@@ -707,27 +600,11 @@ public final class ZiguEngine: ObservableObject {
         resetSession()
     }
 
-    /// 显式查字/打开地图时记录曝光，防止后续把已看过的字误计为新字迁移。
+    /// 显式查字时记录曝光。
     public func recordExplicitLookupExposure(for char: String) {
         learningHistory.markCharExposed(char, catalog: teachingCatalog)
         persistHistory()
     }
-
-    /// 打开五笔分区地图时，如果当前正在练块，算一次主动求助。
-    public func recordMapOpenedAsAid() {
-        if case .chunkPractice(var session) = mode {
-            session.currentAid = .key
-            if session.attempts[session.cursor].firstKey == nil {
-                session.attempts[session.cursor].aidBeforeFirst = .key
-            }
-            if let slot = session.activeSlot {
-                learningHistory.markCharExposed(slot.char, catalog: teachingCatalog)
-            }
-            mode = .chunkPractice(session)
-            persistHistory()
-        }
-    }
-
 
     public func saveLearningHistoryImmediately() {
         learningStore.saveImmediately(learningHistory)
@@ -804,7 +681,6 @@ public final class ZiguEngine: ObservableObject {
             recordMastery(for: entry.char, practiced: recordSinglePractice)
         }
 
-        // 支持整句逐段选词：若只消耗了部分拼音缓冲，保留剩余拼音继续组词，不推进完整提交计数
         if item.consumedInputLength > 0 && item.consumedInputLength < buffer.count {
             mode = .pinyin
             buffer = String(buffer.dropFirst(item.consumedInputLength))
@@ -813,12 +689,6 @@ public final class ZiguEngine: ObservableObject {
         } else {
             if inputScheme == .pinyin {
                 learningHistory.completeCommitCount += 1
-                if item.isMultiChar {
-                    learningHistory.totalMultiCharCommits += 1
-                    if !LearningPolicy.eligibleTwoCharSpans(in: item).isEmpty {
-                        learningHistory.eligibleMultiCharCommits += 1
-                    }
-                }
                 persistHistory()
             }
             resetSession()
@@ -834,65 +704,38 @@ public final class ZiguEngine: ObservableObject {
         let slot = session.plan.slots[idx]
         let now = clock()
 
-        // 首键只写一次，保留首次击键前的最高帮助等级与延迟
         if session.attempts[idx].firstKey == nil {
             session.attempts[idx].firstKey = upperKey
-            session.attempts[idx].aidBeforeFirst = max(session.attempts[idx].aidBeforeFirst, session.currentAid)
-            session.attempts[idx].latencyMS = max(0, Int(now.timeIntervalSince(session.slotEnteredAt) * 1000))
         }
 
         if upperKey == slot.key {
             session.attempts[idx].completed = true
             session.lastWrongFeedback = nil
 
-            // 若刚完成焦点格：立刻结算焦点格证据，并按需生成一句迁移回指（不泄露下一格答案）
+            if let analogy = LearningPolicy.makeTransferAnalogy(
+                slot: slot,
+                history: learningHistory,
+                catalog: teachingCatalog
+            ), session.cursor + 1 < session.plan.slots.count {
+                session.analogyBanner = analogy
+            }
+
             if idx == session.plan.focus {
-                let analogy = LearningPolicy.makeTransferAnalogy(
-                    slot: slot,
-                    history: learningHistory,
-                    catalog: teachingCatalog
-                )
                 LearningPolicy.settleFocusAttempt(
                     session: &session,
                     history: &learningHistory,
-                    catalog: teachingCatalog,
                     now: now
                 )
-                if session.cursor + 1 < session.plan.slots.count {
-                    session.analogyBanner = analogy
-                }
             }
 
-            // 推进到下一槽位或完成整块并提交整句
             if idx + 1 < session.plan.slots.count {
                 session.cursor = idx + 1
-                session.slotEnteredAt = now
-                session.slotRevision &+= 1
-                let (_, computedNextAid) = LearningPolicy.initialStageAndAid(
-                    for: session.cursor,
-                    plan: session.plan,
-                    history: learningHistory
-                )
-                let nextInitAid: AidLevel = transparentGuidanceMode ? .key : computedNextAid
-                session.currentAid = nextInitAid
-                if session.attempts[session.cursor].firstKey == nil {
-                    session.attempts[session.cursor].aidBeforeFirst = max(session.attempts[session.cursor].aidBeforeFirst, nextInitAid)
-                }
-                if session.cursor == session.plan.focus {
-                    session.focusEligibleAtEntry = session.plan.isTransferOpportunity
-                        && !learningHistory.globallyExposedChars.contains(session.plan.focusSlot.char)
-                    if nextInitAid > .none {
-                        learningHistory.markCharExposed(session.plan.focusSlot.char, catalog: teachingCatalog)
-                    }
-                }
                 mode = .chunkPractice(session)
                 return .updated
             } else {
-                // 整块最后一格正确：先结算焦点格（若尚未）与整块完成，再一次性提交整句原候选
                 LearningPolicy.settleFocusAttempt(
                     session: &session,
                     history: &learningHistory,
-                    catalog: teachingCatalog,
                     now: now
                 )
                 LearningPolicy.settleChunkCompletion(
@@ -904,41 +747,23 @@ public final class ZiguEngine: ObservableObject {
                 return commitItem(session.plan.item, practiced: true)
             }
         } else {
-            // 错键不前进，区分同区按偏与跨区分错；连错两次直接揭晓准确键位
             session.attempts[idx].wrongCount += 1
-            let feedback = LearningPolicy.diagnoseWrongKey(
+            session.lastWrongFeedback = LearningPolicy.diagnoseWrongKey(
                 pressed: upperKey,
                 slot: slot,
                 catalog: teachingCatalog
             )
-            session.lastWrongFeedback = feedback
-            if session.attempts[idx].wrongCount >= 2 {
-                session.currentAid = .key
-            } else if !feedback.sameZone {
-                session.currentAid = max(session.currentAid, .zone)
-            }
-            if idx == session.plan.focus {
-                learningHistory.markCharExposed(slot.char, catalog: teachingCatalog)
-            }
             mode = .chunkPractice(session)
             return .updated
         }
     }
 
-    private func exitChunkPracticeToBrowse(_ session: inout ChunkSession, countDismissal: Bool) {
+    private func exitChunkPracticeToBrowse(_ session: inout ChunkSession) {
         LearningPolicy.settleFocusAttempt(
             session: &session,
             history: &learningHistory,
-            catalog: teachingCatalog,
             now: clock()
         )
-        if countDismissal {
-            learningHistory.consecutiveDismissals += 1
-            if learningHistory.consecutiveDismissals >= 2 {
-                learningHistory.silenceUntilCommit = learningHistory.completeCommitCount + 10
-                learningHistory.consecutiveDismissals = 0
-            }
-        }
         persistHistory()
         mode = .pinyin
         isCardExpanded = false
@@ -958,11 +783,8 @@ public final class ZiguEngine: ObservableObject {
         refreshChunkRecommendation()
         if candidateItems.isEmpty {
             isCardExpanded = false
-        } else {
-            syncAutoExpandIfNeeded()
-            if isCardExpanded && (!wasExpanded || highlightedEntry?.char != previousChar) {
-                replayBreakdownAnimation()
-            }
+        } else if isCardExpanded && (!wasExpanded || highlightedEntry?.char != previousChar) {
+            replayBreakdownAnimation()
         }
     }
 
@@ -981,9 +803,7 @@ public final class ZiguEngine: ObservableObject {
             generation: compositionGeneration,
             history: learningHistory,
             catalog: teachingCatalog,
-            now: clock(),
-            preferredSpan: selectedPracticeSpan,
-            requireScoreThreshold: !transparentGuidanceMode
+            preferredSpan: selectedPracticeSpan
         )
     }
 
@@ -1004,15 +824,6 @@ public final class ZiguEngine: ObservableObject {
             return
         }
         focusedCharIndex = 0
-    }
-
-
-
-    private func syncAutoExpandIfNeeded() {
-        guard autoExpandTricky, let item = selectedCandidateItem, !item.isMultiChar, let entry = highlightedEntry else { return }
-        if entry.isTricky {
-            isCardExpanded = true
-        }
     }
 
     private func resetSession() {
