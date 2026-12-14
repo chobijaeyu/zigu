@@ -804,3 +804,69 @@ func p0PracticePreservesRemainingBufferAndVerifiedDataGate() throws {
         .first(where: { $0.char == "今" })
     #expect(jinSample?.code == "WYN")
 }
+
+@Test("P1 回归：词库检索不截断、连写全拼与简拼、混输排序、动态整句词码契约、聚焦选块与会话隔离")
+func p1LexiconSearchRankingFocusSyncAndSessionIsolation() throws {
+    let lexicon = try Lexicon.loadBundledDefault()
+    let engine = ZiguEngine(lexicon: lexicon)
+
+    // 1. 移除 wubiPhraseExactIndex 的 bucket < 10 截断：qtqt 下可找到「猎狗」「猩猩」
+    let qtqt = engine.lookupCandidates(query: "qtqt")
+    #expect(qtqt.contains { $0.text == "猎狗" })
+    #expect(qtqt.contains { $0.text == "猩猩" })
+
+    // 2. 连写全拼 exactByJoinedPinyin：fangan -> 方案、dangan -> 档案、tuan -> 图案、changan -> 长安
+    #expect(engine.lookupCandidates(query: "fangan").contains { $0.text == "方案" })
+    #expect(engine.lookupCandidates(query: "dangan").contains { $0.text == "档案" })
+    #expect(engine.lookupCandidates(query: "tuan").contains { $0.text == "图案" })
+    #expect(engine.lookupCandidates(query: "changan").contains { $0.text == "长安" })
+
+    // 3. 声母简拼脱离 DP 分段数限制：sh 命中 时候 / 上海 / 生活
+    let shCandidates = engine.lookupCandidates(query: "sh").map(\.text)
+    #expect(shCandidates.contains("时候") || shCandidates.contains("上海") || shCandidates.contains("生活"))
+
+    // 4. 混输排序：纯单字兜底拼凑不得压过精确五笔四码词组（aece -> 功能、wage -> 代表、ceen -> 能力）
+    #expect(engine.lookupCandidates(query: "aece").first?.text == "功能")
+    #expect(engine.lookupCandidates(query: "wage").first?.text == "代表")
+    #expect(engine.lookupCandidates(query: "ceen").first?.text == "能力")
+
+    // 5. 词码诚实展示契约：词库内真实四码词「自己」返回 TH·NN；动态整句「你好世界」返回 nil 并提供词块编码
+    for ch in "ziji" { engine.handleLetter(ch) }
+    if let ziji = engine.selectedCandidateItem {
+        #expect(engine.lookupableWubiPhraseFormula(for: ziji) == "TH·NN")
+    } else {
+        Issue.record("Expected candidate for ziji")
+    }
+
+    engine.cancelComposition()
+    for ch in "nihaoshijie" { engine.handleLetter(ch) }
+    guard let sentence = engine.selectedCandidateItem, sentence.text == "你好世界" else {
+        Issue.record("Expected 「你好世界」 for nihaoshijie")
+        return
+    }
+    #expect(engine.lookupableWubiPhraseFormula(for: sentence) == nil)
+    let chunkFormulas = engine.chunkWubiFormulas(for: sentence)
+    #expect(chunkFormulas.map(\.text) == ["你好", "世界"])
+
+    // 6. 多字聚焦与练块对齐：点击「你好世界」中的「界」(index 3) 后，推荐练块同步切到「世界」
+    engine.setCardExpanded(true)
+    #expect(engine.selectFocusedChar(at: 3) == .updated)
+    #expect(engine.highlightedEntry?.char == "界")
+    #expect(engine.recommendedChunkPlan?.chunkText == "世界")
+
+    // 7. 共享 Lexicon 的多个 ZiguEngine 会话完全隔离，且 forceCommitAll 绝不遗留缓冲
+    let sessionA = ZiguEngine(lexicon: lexicon)
+    let sessionB = ZiguEngine(lexicon: lexicon)
+    for ch in "nihao" { sessionA.handleLetter(ch) }
+    #expect(sessionA.buffer == "nihao")
+    #expect(sessionB.buffer == "")
+
+    // 选部分单字「你」后调用 forceCommitAll，一次性提交全部并清空缓冲
+    if let niIdx = sessionA.candidateItems.firstIndex(where: { $0.text == "你" && $0.consumedInputLength == 2 }) {
+        sessionA.moveSelection(delta: niIdx)
+        let committed = sessionA.forceCommitAll()
+        #expect(committed == "你hao")
+        #expect(sessionA.buffer == "")
+        #expect(sessionA.mode == .pinyin)
+    }
+}

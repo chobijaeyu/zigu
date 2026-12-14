@@ -5,23 +5,18 @@ import Foundation
 /// - 词组/整句层：内置纯 Swift 拼音音节切分器 + 45,000 高频词组库（pinyin_phrases.tsv）+ Viterbi 动态规划整句组词（带真实词块边界）
 /// - 冷启动教学层：一句只练一块、一块只独立想一个键、字根/词块双账本与防泄题统一展示出口
 public final class ZiguEngine: ObservableObject {
-    public let schemaName: String
-    public let schemaVersion: String
-    public let allEntries: [CharacterEntry]
-    public let phraseDictionary: PhraseDictionary
-    public let teachingCatalog: TeachingCatalog
+    public let lexicon: Lexicon
+    public var schemaName: String { lexicon.schemaName }
+    public var schemaVersion: String { lexicon.schemaVersion }
+    public var allEntries: [CharacterEntry] { lexicon.allEntries }
+    public var phraseDictionary: PhraseDictionary { lexicon.phraseDictionary }
+    public var teachingCatalog: TeachingCatalog { lexicon.teachingCatalog }
 
     private let learningStore: LearningStore
     private let bookmarkStore: ExplorerBookmarkStore
     private let clock: () -> Date
     private var compositionGeneration: UInt64 = 0
     private var nextSessionID: UInt64 = 1
-
-    private let charIndex: [String: CharacterEntry]
-    private let charRank: [String: Int]
-    private let pinyinExactIndex: [String: [CharacterEntry]]
-    private let wubiExactIndex: [String: [CharacterEntry]]
-    private let wubiPhraseExactIndex: [String: [PhraseEntry]]
 
     @Published public private(set) var buffer: String = ""
     @Published public private(set) var candidateItems: [CandidateItem] = []
@@ -113,6 +108,20 @@ public final class ZiguEngine: ObservableObject {
 
 
     public init(
+        lexicon: Lexicon,
+        learningStore: LearningStore = .inMemory,
+        bookmarkStore: ExplorerBookmarkStore = .inMemory,
+        clock: @escaping () -> Date = Date.init
+    ) {
+        self.lexicon = lexicon
+        self.learningStore = learningStore
+        self.bookmarkStore = bookmarkStore
+        self.clock = clock
+        self.learningHistory = learningStore.load()
+        self.bookmarkedChars = bookmarkStore.load()
+    }
+
+    public convenience init(
         dataset: WubiSchemaDataset,
         phraseDictionary: PhraseDictionary = .empty,
         teachingCatalog: TeachingCatalog = .loadBundled(),
@@ -120,63 +129,8 @@ public final class ZiguEngine: ObservableObject {
         bookmarkStore: ExplorerBookmarkStore = .inMemory,
         clock: @escaping () -> Date = Date.init
     ) {
-        self.schemaName = dataset.schemaName
-        self.schemaVersion = dataset.version
-        self.allEntries = dataset.entries
-        self.phraseDictionary = phraseDictionary
-        self.teachingCatalog = teachingCatalog
-        self.learningStore = learningStore
-        self.bookmarkStore = bookmarkStore
-        self.clock = clock
-        self.learningHistory = learningStore.load()
-        self.bookmarkedChars = bookmarkStore.load()
-
-        var chMap: [String: CharacterEntry] = [:]
-        chMap.reserveCapacity(dataset.entries.count)
-        var rankMap: [String: Int] = [:]
-        rankMap.reserveCapacity(dataset.entries.count)
-        var pyIndex: [String: [CharacterEntry]] = [:]
-        var wbIndex: [String: [CharacterEntry]] = [:]
-        for (idx, entry) in dataset.entries.enumerated() {
-            if chMap[entry.char] == nil {
-                chMap[entry.char] = entry
-                rankMap[entry.char] = idx
-            }
-            for py in entry.pinyin {
-                pyIndex[py, default: []].append(entry)
-            }
-            wbIndex[entry.wubiFull, default: []].append(entry)
-            if let short = entry.wubiShort, short != entry.wubiFull {
-                wbIndex[short, default: []].append(entry)
-            }
-        }
-
-        var wbPhraseIndex: [String: [PhraseEntry]] = [:]
-        wbPhraseIndex.reserveCapacity(32_000)
-        for phrase in phraseDictionary.allPhrases {
-            var phraseEntries: [CharacterEntry] = []
-            var allFound = true
-            for ch in phrase.word {
-                if let e = chMap[String(ch)] {
-                    phraseEntries.append(e)
-                } else {
-                    allFound = false
-                    break
-                }
-            }
-            guard allFound, let encoded = WubiPhraseCodec.encode(entries: phraseEntries) else { continue }
-            var bucket = wbPhraseIndex[encoded.code] ?? []
-            if bucket.count < 10 && !bucket.contains(where: { $0.word == phrase.word }) {
-                bucket.append(phrase)
-                wbPhraseIndex[encoded.code] = bucket
-            }
-        }
-
-        self.charIndex = chMap
-        self.charRank = rankMap
-        self.pinyinExactIndex = pyIndex
-        self.wubiExactIndex = wbIndex
-        self.wubiPhraseExactIndex = wbPhraseIndex
+        let lexicon = Lexicon(dataset: dataset, phraseDictionary: phraseDictionary, teachingCatalog: teachingCatalog)
+        self.init(lexicon: lexicon, learningStore: learningStore, bookmarkStore: bookmarkStore, clock: clock)
     }
 
     public static func loadBundledDefault(
@@ -184,28 +138,9 @@ public final class ZiguEngine: ObservableObject {
         bookmarkStore: ExplorerBookmarkStore = .defaultShared(),
         clock: @escaping () -> Date = Date.init
     ) throws -> ZiguEngine {
-        guard let url = Bundle.module.url(forResource: "wubi98_starter", withExtension: "json") else {
-            throw NSError(
-                domain: "ZiguEngine",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "找不到内置 98 五笔词库 wubi98_starter.json"]
-            )
-        }
-        let data = try Data(contentsOf: url)
-        let curated = try JSONDecoder().decode(WubiSchemaDataset.self, from: data)
-        let fullEntries = FullDictionaryLoader.loadBundledTSV()
-        let merged = FullDictionaryLoader.merge(curated: curated.entries, full: fullEntries)
-        let phrases = PhraseDictionary.loadBundled()
-        let catalog = TeachingCatalog.loadBundled()
-        let combined = WubiSchemaDataset(
-            schemaName: curated.schemaName,
-            version: fullEntries.isEmpty ? curated.version : "1.2-truthful(\(merged.count)c/\(phrases.phraseCount)p)",
-            entries: merged
-        )
+        let lexicon = try Lexicon.loadBundledDefault()
         return ZiguEngine(
-            dataset: combined,
-            phraseDictionary: phrases,
-            teachingCatalog: catalog,
+            lexicon: lexicon,
             learningStore: learningStore,
             bookmarkStore: bookmarkStore,
             clock: clock
@@ -215,292 +150,50 @@ public final class ZiguEngine: ObservableObject {
     // MARK: - 单字检索（保留兼容接口）
 
     public func lookup(query: String, limit: Int = 24) -> [CharacterEntry] {
-        let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !normalized.isEmpty else { return [] }
-
-        var results: [CharacterEntry] = []
-        var seen = Set<String>()
-
-        func appendUnique(_ items: [CharacterEntry]) {
-            for item in items where results.count < limit {
-                if seen.insert(item.char).inserted {
-                    results.append(item)
-                }
-            }
-        }
-
-        if let exact = pinyinExactIndex[normalized] {
-            appendUnique(exact)
-        }
-        if let wb = wubiExactIndex[normalized] {
-            appendUnique(wb)
-        }
-        if results.count < limit {
-            for entry in allEntries where results.count < limit {
-                if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
-                    if seen.insert(entry.char).inserted {
-                        results.append(entry)
-                    }
-                }
-            }
-        }
-        if results.count < limit {
-            for entry in allEntries where results.count < limit {
-                if entry.wubiFull.hasPrefix(normalized) || (entry.wubiShort?.hasPrefix(normalized) ?? false) {
-                    if seen.insert(entry.char).inserted {
-                        results.append(entry)
-                    }
-                }
-            }
-        }
-
-        return results
+        CandidateSearch.lookupSingleChars(query: query, lexicon: lexicon, limit: limit)
     }
 
     // MARK: - 统一词组 / 整句 / 98 五笔检索
 
     public func lookupCandidates(query: String, limit: Int = 70) -> [CandidateItem] {
-        let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !normalized.isEmpty else { return [] }
-
-        var results: [CandidateItem] = []
-        var seenText = Set<String>()
-
-        func appendUnique(_ item: CandidateItem) {
-            guard results.count < limit, !item.entries.isEmpty else { return }
-            if seenText.insert(item.text).inserted {
-                results.append(item)
-            }
-        }
-
-        switch inputScheme {
-        case .english:
-            return []
-
-        case .pinyin:
-            // 1. 收集 98 五笔精确匹配（单字一/二/三/四码 + 4 码词组），用于中英两态下的「五笔拼音混输」
-            var wubiExactItems: [CandidateItem] = []
-            var seenWubi = Set<String>()
-            if normalized.count <= 4 {
-                let wubiHits = wubiExactIndex[normalized] ?? []
-                let wubiPhraseHits = (normalized.count == 4) ? (wubiPhraseExactIndex[normalized] ?? []) : []
-                let commonSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) < 3_500 }
-                let rareSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) >= 3_500 }
-
-                for entry in commonSingleChars where seenWubi.insert(entry.char).inserted {
-                    wubiExactItems.append(
-                        CandidateItem(
-                            text: entry.char,
-                            source: .wubiExact,
-                            entries: [entry],
-                            consumedInputLength: normalized.count,
-                            score: 920_000,
-                            spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                        )
-                    )
-                }
-                for phrase in wubiPhraseHits where seenWubi.insert(phrase.word).inserted {
-                    let entries = resolveEntries(for: phrase.word)
-                    guard !entries.isEmpty else { continue }
-                    wubiExactItems.append(
-                        CandidateItem(
-                            text: phrase.word,
-                            source: .wubiExact,
-                            entries: entries,
-                            consumedInputLength: normalized.count,
-                            score: 900_000 + min(phrase.weight, 10_000),
-                            spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
-                        )
-                    )
-                }
-                for entry in rareSingleChars where seenWubi.insert(entry.char).inserted {
-                    wubiExactItems.append(
-                        CandidateItem(
-                            text: entry.char,
-                            source: .wubiExact,
-                            entries: [entry],
-                            consumedInputLength: normalized.count,
-                            score: 850_000,
-                            spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                        )
-                    )
-                }
-            }
-
-            // 2. 收集拼音候选（词组、整句、简拼、单字、前缀补全）
-            let tokens = PinyinSegmenter.segment(normalized)
-            let allCompletePinyin = !tokens.isEmpty && tokens.allSatisfy(\.isCompleteSyllable)
-            let hasExactPinyinChar = !(pinyinExactIndex[normalized]?.isEmpty ?? true)
-            let exactPhraseMatches: [PhraseEntry] = (tokens.count >= 2 && allCompletePinyin)
-                ? phraseDictionary.exactMatches(for: tokens.map(\.text), limit: 8)
-                : []
-            let hasExactPinyinPhrase = !exactPhraseMatches.isEmpty
-            let isCompletePinyinSentence = (tokens.count >= 2 && allCompletePinyin && normalized.count >= 3)
-            let isClearPinyin = hasExactPinyinChar || hasExactPinyinPhrase || isCompletePinyinSentence
-
-            var pinyinItems: [CandidateItem] = []
-            var seenPinyin = Set<String>()
-            func appendPinyin(_ item: CandidateItem) {
-                guard pinyinItems.count < limit, !item.entries.isEmpty else { return }
-                if seenPinyin.insert(item.text).inserted {
-                    pinyinItems.append(item)
-                }
-            }
-
-            if tokens.count >= 2 {
-                for phrase in exactPhraseMatches {
-                    let entries = resolveEntries(for: phrase.word)
-                    appendPinyin(
-                        CandidateItem(
-                            text: phrase.word,
-                            source: .pinyinPhrase,
-                            entries: entries,
-                            consumedInputLength: normalized.count,
-                            score: phrase.weight,
-                            spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
-                        )
-                    )
-                }
-
-                if let composed = phraseDictionary.composeDetailed(
-                    tokens: tokens,
-                    topSingleChar: { [weak self] syl in
-                        guard let self else { return nil }
-                        if let first = self.pinyinExactIndex[syl]?.first {
-                            return (first.char, 1000)
-                        }
-                        if let prefixFirst = self.firstCharWithPinyinPrefix(syl) {
-                            return (prefixFirst.char, 100)
-                        }
-                        return nil
-                    }
-                ) {
-                    let entries = resolveEntries(for: composed.text)
-                    if entries.count >= 2 {
-                        appendPinyin(
-                            CandidateItem(
-                                text: composed.text,
-                                source: .pinyinSentence,
-                                entries: entries,
-                                consumedInputLength: normalized.count,
-                                score: composed.score,
-                                spans: composed.spans
-                            )
-                        )
-                    }
-                }
-
-                if tokens.allSatisfy({ $0.text.count == 1 }) && normalized.count >= 2 && normalized.count <= 4 {
-                    for phrase in phraseDictionary.initialMatches(for: normalized, limit: 6) {
-                        let entries = resolveEntries(for: phrase.word)
-                        appendPinyin(
-                            CandidateItem(
-                                text: phrase.word,
-                                source: .pinyinPhrase,
-                                entries: entries,
-                                consumedInputLength: normalized.count,
-                                score: phrase.weight,
-                                spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
-                            )
-                        )
-                    }
-                }
-
-                let maxPrefixSpan = min(4, tokens.count - 1)
-                if maxPrefixSpan >= 2 {
-                    for span in stride(from: maxPrefixSpan, through: 2, by: -1) {
-                        let prefixTokens = Array(tokens.prefix(span))
-                        guard prefixTokens.allSatisfy(\.isCompleteSyllable) else { continue }
-                        let consumed = prefixTokens.last?.endOffset ?? normalized.count
-                        for phrase in phraseDictionary.exactMatches(for: prefixTokens.map(\.text), limit: 3) {
-                            let entries = resolveEntries(for: phrase.word)
-                            appendPinyin(
-                                CandidateItem(
-                                    text: phrase.word,
-                                    source: .pinyinPhrase,
-                                    entries: entries,
-                                    consumedInputLength: consumed,
-                                    score: phrase.weight,
-                                    spans: [ChunkSpan(range: 0..<entries.count, isDictionaryWord: true)]
-                                )
-                            )
-                        }
-                    }
-                }
-
-                if let firstToken = tokens.first {
-                    let firstMatches = pinyinExactIndex[firstToken.text] ?? []
-                    for entry in firstMatches.prefix(12) {
-                        appendPinyin(
-                            CandidateItem(
-                                text: entry.char,
-                                source: .pinyinSingle,
-                                entries: [entry],
-                                consumedInputLength: firstToken.endOffset,
-                                score: 100,
-                                spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                            )
-                        )
-                    }
-                }
-            }
-
-            if let exactChars = pinyinExactIndex[normalized] {
-                for entry in exactChars {
-                    appendPinyin(
-                        CandidateItem(
-                            text: entry.char,
-                            source: .pinyinSingle,
-                            entries: [entry],
-                            consumedInputLength: normalized.count,
-                            score: 500,
-                            spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                        )
-                    )
-                }
-            }
-
-            if pinyinItems.count < limit {
-                for entry in allEntries where pinyinItems.count < limit {
-                    if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
-                        appendPinyin(
-                            CandidateItem(
-                                text: entry.char,
-                                source: .pinyinSingle,
-                                entries: [entry],
-                                consumedInputLength: normalized.count,
-                                score: 10,
-                                spans: [ChunkSpan(range: 0..<1, isDictionaryWord: false)]
-                            )
-                        )
-                    }
-                }
-            }
-
-            // 3. 混输合并：纯五笔编码（非完整拼音）五笔直出排第 1；既像拼音又像五笔时拼音排第 1、五笔紧跟第 2/3 位（带「五」标）
-            if !isClearPinyin {
-                for item in wubiExactItems { appendUnique(item) }
-                for item in pinyinItems { appendUnique(item) }
-            } else {
-                if let topPinyin = pinyinItems.first {
-                    appendUnique(topPinyin)
-                }
-                for item in wubiExactItems.prefix(2) {
-                    appendUnique(item)
-                }
-                for item in pinyinItems.dropFirst() {
-                    appendUnique(item)
-                }
-                for item in wubiExactItems.dropFirst(2) {
-                    appendUnique(item)
-                }
-            }
-
-            return results
-        }
+        CandidateSearch.lookupCandidates(query: query, scheme: inputScheme, lexicon: lexicon, limit: limit)
     }
 
-    // MARK: - 方案模式切换（Shift 轮换：拼音 -> 98五笔 -> 英文 -> 拼音）
+    /// 词码诚实展示契约：仅当该四码能在引擎五笔词库中真实反查出此词时才返回词码公式。
+    public func lookupableWubiPhraseFormula(for item: CandidateItem) -> String? {
+        guard item.isMultiChar,
+              let encoded = WubiPhraseCodec.encode(entries: item.entries),
+              lexicon.hasLookupableWubiPhrase(code: encoded.code, word: item.text) else {
+            return nil
+        }
+        return encoded.segments.joined(separator: "·")
+    }
+
+    /// 动态多词整句（如「你好世界」）无法整句四码直出时，返回其内部可真实直出的词块编码列表。
+    public func chunkWubiFormulas(for item: CandidateItem) -> [(text: String, formula: String)] {
+        guard item.isMultiChar, lookupableWubiPhraseFormula(for: item) == nil else { return [] }
+        var result: [(text: String, formula: String)] = []
+        for span in item.spans where span.isDictionaryWord && span.range.count >= 2 {
+            guard span.range.lowerBound >= 0, span.range.upperBound <= item.entries.count else { continue }
+            let slice = Array(item.entries[span.range])
+            let text = slice.map(\.char).joined()
+            if let encoded = WubiPhraseCodec.encode(entries: slice),
+               lexicon.hasLookupableWubiPhrase(code: encoded.code, word: text) {
+                result.append((text, encoded.segments.joined(separator: "·")))
+            }
+        }
+        return result
+    }
+
+    // MARK: - 方案模式切换（Shift 两态切换：中 ↔ 英）
+
+    public func setInputScheme(_ scheme: InputScheme) {
+        guard inputScheme != scheme else { return }
+        if !buffer.isEmpty {
+            cancelComposition()
+        }
+        inputScheme = scheme
+    }
 
     @discardableResult
     public func cycleInputScheme() -> (newScheme: InputScheme, committedRawBuffer: String?) {
@@ -648,13 +341,28 @@ public final class ZiguEngine: ObservableObject {
         return .updated
     }
 
-    /// 在多字词组/整句候选内切换要拆解的单字（如在 `[输] 入 法` 中切到 `入` 或 `法`）。
+    /// 在多字词组/整句候选内切换要拆解的单字，同时把推荐词块对齐到包含该字的合格词块（如点「你好世界」中的「界」→ 练块切到「世界」）。
     @discardableResult
     public func selectFocusedChar(at index: Int) -> EngineAction {
         guard case .pinyin = mode,
               let item = selectedCandidateItem,
               item.entries.indices.contains(index) else {
             return .ignored
+        }
+        if item.isMultiChar,
+           let containingSpan = LearningPolicy.eligibleTwoCharSpans(in: item).first(where: { $0.range.contains(index) }),
+           selectedPracticeSpan != containingSpan {
+            selectedPracticeSpan = containingSpan
+            recommendedChunkPlan = LearningPolicy.chooseFocus(
+                item: item,
+                buffer: buffer,
+                generation: compositionGeneration,
+                history: learningHistory,
+                catalog: teachingCatalog,
+                now: clock(),
+                preferredSpan: containingSpan,
+                requireScoreThreshold: false
+            )
         }
         guard focusedCharIndex != index else {
             replayBreakdownAnimation()
@@ -934,6 +642,23 @@ public final class ZiguEngine: ObservableObject {
         }
     }
 
+    /// 供宿主 IMKit `commitComposition` 强制一次性提交全部未上屏内容（绝不留下残留 marked text）。
+    public func forceCommitAll() -> String? {
+        guard !buffer.isEmpty else { return nil }
+        var committed = ""
+        switch commitSelected() {
+        case .committed(let text, _):
+            committed = text
+        case .partialCommitted(let text):
+            committed = text + buffer
+            resetSession()
+        case .updated, .ignored:
+            committed = buffer
+            resetSession()
+        }
+        return committed.isEmpty ? nil : committed
+    }
+
     @discardableResult
     public func commitCandidate(at index: Int) -> EngineAction {
         guard case .pinyin = mode, candidateItems.indices.contains(index) else { return .ignored }
@@ -1015,7 +740,7 @@ public final class ZiguEngine: ObservableObject {
     // MARK: - 场景 A 真实事实提取 & 探索器跨进程收藏
 
     public func entry(for char: String) -> CharacterEntry? {
-        charIndex[char]
+        lexicon.entry(for: char)
     }
 
     public func isBookmarked(_ char: String) -> Bool {
@@ -1281,16 +1006,7 @@ public final class ZiguEngine: ObservableObject {
         focusedCharIndex = 0
     }
 
-    private func resolveEntries(for word: String) -> [CharacterEntry] {
-        word.compactMap { ch in
-            let s = String(ch)
-            return charIndex[s]
-        }
-    }
 
-    private func firstCharWithPinyinPrefix(_ prefix: String) -> CharacterEntry? {
-        allEntries.first { $0.pinyin.contains(where: { $0.hasPrefix(prefix) }) }
-    }
 
     private func syncAutoExpandIfNeeded() {
         guard autoExpandTricky, let item = selectedCandidateItem, !item.isMultiChar, let entry = highlightedEntry else { return }

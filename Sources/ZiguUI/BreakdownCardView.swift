@@ -23,6 +23,7 @@ public final class BreakdownGeometryCache: ObservableObject {
     public static let shared = BreakdownGeometryCache()
     @Published public var stepCenters: [Int: CGPoint] = [:]
     @Published public var glyphCenter: CGPoint = .zero
+    @Published public var isTimelineActive: Bool = false
     public init() {}
 }
 
@@ -92,14 +93,33 @@ public struct BreakdownCardView: View {
         strokeData != nil || entry.isVerified
     }
 
+    private func syncTimelineState() {
+        guard canAnimateDecomposition else {
+            if geometry.isTimelineActive { geometry.isTimelineActive = false }
+            return
+        }
+        let elapsed = Date().timeIntervalSince(motionStart)
+        let shouldRun = (elapsed >= 0 && elapsed < Self.motionDuration)
+        if geometry.isTimelineActive != shouldRun {
+            geometry.isTimelineActive = shouldRun
+        }
+    }
+
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !geometry.isTimelineActive)) { timeline in
             let elapsed = timeline.date.timeIntervalSince(motionStart)
             let progress: Double = (!canAnimateDecomposition || elapsed < 0 || elapsed >= Self.motionDuration)
                 ? 1.0
                 : min(1.0, elapsed / Self.motionDuration)
             cardContent(progress: progress)
+                .onChange(of: progress >= 1.0) { _, settled in
+                    if settled && geometry.isTimelineActive {
+                        geometry.isTimelineActive = false
+                    }
+                }
         }
+        .onAppear { syncTimelineState() }
+        .onChange(of: motionStart) { _, _ in syncTimelineState() }
         .coordinateSpace(name: Self.stageSpace)
         .onPreferenceChange(StepCardCentersPreferenceKey.self) { centers in
             if centers != geometry.stepCenters {
