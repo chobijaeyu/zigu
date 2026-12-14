@@ -103,6 +103,11 @@ final class ZiguInputController: IMKInputController {
             apply(action: action, client: client)
             return true
 
+        case 24: // '=': 拆字卡展开时重播拆字动效
+            guard !engine.buffer.isEmpty, engine.isCardExpanded else { return false }
+            engine.replayBreakdownAnimation()
+            return true
+
         case 49, 36: // Space / Return: 上屏当前高亮候选
             guard !engine.buffer.isEmpty else { return false }
             let action = engine.commitSelected()
