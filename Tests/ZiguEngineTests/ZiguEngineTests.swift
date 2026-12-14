@@ -601,18 +601,18 @@ func v12TruthfulEvidenceAnd98GoldenFacts() throws {
     #expect(engine.requestHintStep() == .updated)
     #expect(engine.currentHintPresentation?.keyboardCue == .hidden)
 
-    // 5. 未审核普通词（如「桌子」）：所有槽位必须是 .codeOnly，绝不伪造部件名，且场景 A 不强行拼假事实
+    // 5. 未审核生僻词（如「柠檬」）：所有槽位必须是 .codeOnly，绝不伪造部件名，且场景 A 不强行拼假事实
     engine.cancelComposition()
-    for ch in "zhuozi" { engine.handleLetter(ch) }
-    #expect(engine.selectedCandidateItem?.text == "桌子")
+    for ch in "ningmeng" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "柠檬")
     if let plan = engine.recommendedChunkPlan {
-        let zhuoSlot0 = plan.slots[0]
-        #expect(zhuoSlot0.evidence == .codeOnly)
-        #expect(zhuoSlot0.rootGlyph == nil)
+        let slot0 = plan.slots[0]
+        #expect(slot0.evidence == .codeOnly)
+        #expect(slot0.rootGlyph == nil)
         #expect(engine.togglePracticeMode() == .updated)
-        let presZhuo = engine.currentHintPresentation
-        #expect(presZhuo?.headline.contains("第1码取") == true)
-        #expect(presZhuo?.subline == nil)
+        let pres = engine.currentHintPresentation
+        #expect(pres?.headline.contains("第1码取") == true)
+        #expect(pres?.subline == nil)
     }
 
     // 6. 冲突字（如「今年」含 divergent「年」）绝不被调度练块
@@ -731,5 +731,5 @@ func singleColumnBreakdownHelpersAndTaRootFix() throws {
     #expect(men?.steps.map(\.root) == ["亻", "门", "识别码"])
 
     let verifiedCount = engine.allEntries.filter(\.isVerified).count
-    #expect(verifiedCount >= 130)
+    #expect(verifiedCount >= 3_400)
 }

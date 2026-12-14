@@ -304,8 +304,7 @@ public struct BreakdownCardView: View {
             return WubiKeyGuide98.recognitionSummary(for: step.key)
         }
         guard entry.isVerified else {
-            let anchor = WubiKeyGuide98.anchorGlyph(for: step.key) ?? step.key
-            return "\(step.zone.shortName)区 · \(anchor)键"
+            return WubiKeyGuide98.otherFamilyGlyphs(for: step.key, limit: 4)
         }
         return WubiKeyGuide98.otherFamilyGlyphs(for: step.key, excluding: step.root, limit: 4)
     }
