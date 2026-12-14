@@ -1,10 +1,14 @@
 import Foundation
 
 /// 字骨核心输入与教学引擎（纯 Swift，无 UI 依赖，可直接复用至 IMKit）。
+/// 支持 O(1) 哈希索引检索，合并精选拆字库（wubi98_starter.json）与全量 98 五笔 TSV 词典（wubi98_full.tsv）。
 public final class ZiguEngine: ObservableObject {
     public let schemaName: String
     public let schemaVersion: String
     public let allEntries: [CharacterEntry]
+
+    private let pinyinExactIndex: [String: [CharacterEntry]]
+    private let wubiExactIndex: [String: [CharacterEntry]]
 
     @Published public private(set) var buffer: String = ""
     @Published public private(set) var candidates: [CharacterEntry] = []
@@ -28,6 +32,20 @@ public final class ZiguEngine: ObservableObject {
         self.schemaName = dataset.schemaName
         self.schemaVersion = dataset.version
         self.allEntries = dataset.entries
+
+        var pyIndex: [String: [CharacterEntry]] = [:]
+        var wbIndex: [String: [CharacterEntry]] = [:]
+        for entry in dataset.entries {
+            for py in entry.pinyin {
+                pyIndex[py, default: []].append(entry)
+            }
+            wbIndex[entry.wubiFull, default: []].append(entry)
+            if let short = entry.wubiShort, short != entry.wubiFull {
+                wbIndex[short, default: []].append(entry)
+            }
+        }
+        self.pinyinExactIndex = pyIndex
+        self.wubiExactIndex = wbIndex
     }
 
     public static func loadBundledDefault() throws -> ZiguEngine {
@@ -39,31 +57,63 @@ public final class ZiguEngine: ObservableObject {
             )
         }
         let data = try Data(contentsOf: url)
-        let dataset = try JSONDecoder().decode(WubiSchemaDataset.self, from: data)
-        return ZiguEngine(dataset: dataset)
+        let curated = try JSONDecoder().decode(WubiSchemaDataset.self, from: data)
+        let fullEntries = FullDictionaryLoader.loadBundledTSV()
+        let merged = FullDictionaryLoader.merge(curated: curated.entries, full: fullEntries)
+        let combined = WubiSchemaDataset(
+            schemaName: curated.schemaName,
+            version: fullEntries.isEmpty ? curated.version : "0.4-full-tsv(\(merged.count))",
+            entries: merged
+        )
+        return ZiguEngine(dataset: combined)
     }
 
-    // MARK: - 拼音检索与五笔直查
+    // MARK: - 拼音检索与五笔直查（O(1) 精确命中 + 前缀补充）
 
-    public func lookup(query: String) -> [CharacterEntry] {
+    public func lookup(query: String, limit: Int = 24) -> [CharacterEntry] {
         let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty else { return [] }
 
-        var exactPinyin: [CharacterEntry] = []
-        var prefixPinyin: [CharacterEntry] = []
-        var wubiMatch: [CharacterEntry] = []
+        var results: [CharacterEntry] = []
+        var seen = Set<String>()
 
-        for entry in allEntries {
-            if entry.pinyin.contains(normalized) {
-                exactPinyin.append(entry)
-            } else if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
-                prefixPinyin.append(entry)
-            } else if entry.wubiFull.hasPrefix(normalized) || (entry.wubiShort?.hasPrefix(normalized) ?? false) {
-                wubiMatch.append(entry)
+        func appendUnique(_ items: [CharacterEntry]) {
+            for item in items where results.count < limit {
+                if seen.insert(item.char).inserted {
+                    results.append(item)
+                }
             }
         }
 
-        return exactPinyin + prefixPinyin + wubiMatch
+        // 1. O(1) 精确拼音命中
+        if let exact = pinyinExactIndex[normalized] {
+            appendUnique(exact)
+        }
+        // 2. O(1) 精确五笔全码/简码命中
+        if let wb = wubiExactIndex[normalized] {
+            appendUnique(wb)
+        }
+        // 3. 若候选仍不足，补充前缀匹配
+        if results.count < limit {
+            for entry in allEntries where results.count < limit {
+                if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
+                    if seen.insert(entry.char).inserted {
+                        results.append(entry)
+                    }
+                }
+            }
+        }
+        if results.count < limit {
+            for entry in allEntries where results.count < limit {
+                if entry.wubiFull.hasPrefix(normalized) || (entry.wubiShort?.hasPrefix(normalized) ?? false) {
+                    if seen.insert(entry.char).inserted {
+                        results.append(entry)
+                    }
+                }
+            }
+        }
+
+        return results
     }
 
     // MARK: - 键盘事件驱动状态机
@@ -177,7 +227,6 @@ public final class ZiguEngine: ObservableObject {
             return .committed(text: entry.char, practiced: false)
 
         case .wubiPractice(let target, _, _):
-            // 练习模式下按空格/回车可直接跳过上屏，绝不卡死正常输入。
             recordMastery(for: target.char, practiced: false)
             resetSession()
             return .committed(text: target.char, practiced: false)
