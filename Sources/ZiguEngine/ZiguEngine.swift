@@ -1,42 +1,66 @@
 import Foundation
 
-/// 字骨核心输入与教学引擎（纯 Swift，无 UI 依赖，可直接复用至 IMKit）。
-/// 支持 O(1) 哈希索引检索，合并精选拆字库（wubi98_starter.json）与全量 98 五笔 TSV 词典（wubi98_full.tsv）。
+/// 字骨核心输入与教学引擎（纯 Swift，无 UI 依赖，可直接复用至 IMKit 与沙盒）。
+/// - 单字层：O(1) 哈希索引合并精选拆字库（wubi98_starter.json）与 20,895 字全量 98 五笔词典（wubi98_full.tsv）
+/// - 词组/整句层：内置纯 Swift 拼音音节切分器 + 45,000 高频词组库（pinyin_phrases.tsv）+ Viterbi 动态规划整句组词
+/// - 混输通道：原生支持拼音连打与 98 五笔编码直出共存（CandidateSource.wubiExact）
 public final class ZiguEngine: ObservableObject {
     public let schemaName: String
     public let schemaVersion: String
     public let allEntries: [CharacterEntry]
+    public let phraseDictionary: PhraseDictionary
 
+    private let charIndex: [String: CharacterEntry]
     private let pinyinExactIndex: [String: [CharacterEntry]]
     private let wubiExactIndex: [String: [CharacterEntry]]
 
     @Published public private(set) var buffer: String = ""
+    @Published public private(set) var candidateItems: [CandidateItem] = []
     @Published public private(set) var candidates: [CharacterEntry] = []
     @Published public private(set) var selectedIndex: Int = 0
+    @Published public private(set) var focusedCharIndex: Int = 0
     @Published public private(set) var mode: InputMode = .pinyin
     @Published public private(set) var mastery: [String: MasteryRecord] = [:]
     @Published public private(set) var isCardExpanded: Bool = false
     @Published public var autoExpandTricky: Bool = true
     @Published public private(set) var breakdownMotionStart: Date = .distantPast
 
+    /// 带音节分隔符的输入串预览（如 `shurufa -> shu'ru'fa`）。
+    public var formattedPreedit: String {
+        PinyinSegmenter.formattedPreedit(for: buffer)
+    }
+
+    public var selectedCandidateItem: CandidateItem? {
+        guard candidateItems.indices.contains(selectedIndex) else { return nil }
+        return candidateItems[selectedIndex]
+    }
+
+    /// 当前高亮待拆解的单字：单字候选直接返回本身；词组/整句返回当前聚焦的字（默认自动挑出最值得学的字）。
     public var highlightedEntry: CharacterEntry? {
         switch mode {
         case .pinyin:
-            guard candidates.indices.contains(selectedIndex) else { return nil }
-            return candidates[selectedIndex]
+            guard let item = selectedCandidateItem, !item.entries.isEmpty else { return nil }
+            let safeIndex = min(max(0, focusedCharIndex), item.entries.count - 1)
+            return item.entries[safeIndex]
         case .wubiPractice(let target, _, _):
             return target
         }
     }
 
-    public init(dataset: WubiSchemaDataset) {
+    public init(dataset: WubiSchemaDataset, phraseDictionary: PhraseDictionary = .empty) {
         self.schemaName = dataset.schemaName
         self.schemaVersion = dataset.version
         self.allEntries = dataset.entries
+        self.phraseDictionary = phraseDictionary
 
+        var chMap: [String: CharacterEntry] = [:]
+        chMap.reserveCapacity(dataset.entries.count)
         var pyIndex: [String: [CharacterEntry]] = [:]
         var wbIndex: [String: [CharacterEntry]] = [:]
         for entry in dataset.entries {
+            if chMap[entry.char] == nil {
+                chMap[entry.char] = entry
+            }
             for py in entry.pinyin {
                 pyIndex[py, default: []].append(entry)
             }
@@ -45,6 +69,7 @@ public final class ZiguEngine: ObservableObject {
                 wbIndex[short, default: []].append(entry)
             }
         }
+        self.charIndex = chMap
         self.pinyinExactIndex = pyIndex
         self.wubiExactIndex = wbIndex
     }
@@ -61,15 +86,16 @@ public final class ZiguEngine: ObservableObject {
         let curated = try JSONDecoder().decode(WubiSchemaDataset.self, from: data)
         let fullEntries = FullDictionaryLoader.loadBundledTSV()
         let merged = FullDictionaryLoader.merge(curated: curated.entries, full: fullEntries)
+        let phrases = PhraseDictionary.loadBundled()
         let combined = WubiSchemaDataset(
             schemaName: curated.schemaName,
-            version: fullEntries.isEmpty ? curated.version : "0.4-full-tsv(\(merged.count))",
+            version: fullEntries.isEmpty ? curated.version : "0.6-hybrid(\(merged.count)c/\(phrases.phraseCount)p)",
             entries: merged
         )
-        return ZiguEngine(dataset: combined)
+        return ZiguEngine(dataset: combined, phraseDictionary: phrases)
     }
 
-    // MARK: - 拼音检索与五笔直查（O(1) 精确命中 + 前缀补充）
+    // MARK: - 单字检索（保留兼容接口）
 
     public func lookup(query: String, limit: Int = 24) -> [CharacterEntry] {
         let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -86,15 +112,12 @@ public final class ZiguEngine: ObservableObject {
             }
         }
 
-        // 1. O(1) 精确拼音命中
         if let exact = pinyinExactIndex[normalized] {
             appendUnique(exact)
         }
-        // 2. O(1) 精确五笔全码/简码命中
         if let wb = wubiExactIndex[normalized] {
             appendUnique(wb)
         }
-        // 3. 若候选仍不足，补充前缀匹配
         if results.count < limit {
             for entry in allEntries where results.count < limit {
                 if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
@@ -110,6 +133,210 @@ public final class ZiguEngine: ObservableObject {
                     if seen.insert(entry.char).inserted {
                         results.append(entry)
                     }
+                }
+            }
+        }
+
+        return results
+    }
+
+    // MARK: - 统一词组 / 整句 / 拼五混输检索
+
+    public func lookupCandidates(query: String, limit: Int = 24) -> [CandidateItem] {
+        let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { return [] }
+
+        var results: [CandidateItem] = []
+        var seenText = Set<String>()
+
+        func appendUnique(_ item: CandidateItem) {
+            guard results.count < limit, !item.entries.isEmpty else { return }
+            if seenText.insert(item.text).inserted {
+                results.append(item)
+            }
+        }
+
+        let tokens = PinyinSegmenter.segment(normalized)
+        let isPureSingleSyllable = PinyinSegmenter.isValidSyllable(normalized)
+        let wubiHits = (normalized.count <= 4) ? (wubiExactIndex[normalized] ?? []) : []
+
+        // 1. 拼五混输通道：若当前输入不是合法单音节/完整多音节拼音，但精确命中 98 五笔码（如 jvko/pbf/mef/hjg），优先展示五笔直出！
+        let allCompletePinyin = !tokens.isEmpty && tokens.allSatisfy(\.isCompleteSyllable)
+        if !wubiHits.isEmpty && !isPureSingleSyllable && !(tokens.count >= 2 && allCompletePinyin) {
+            for entry in wubiHits.prefix(4) {
+                appendUnique(
+                    CandidateItem(
+                        text: entry.char,
+                        source: .wubiExact,
+                        entries: [entry],
+                        consumedInputLength: normalized.count,
+                        score: 900_000
+                    )
+                )
+            }
+        }
+
+        // 2. 多音节连续拼音：词组精确匹配 + Viterbi 动态规划整句组词 + 简拼 + 前缀词组 + 首音节单字
+        if tokens.count >= 2 {
+            let sylTexts = tokens.map(\.text)
+
+            // 2a. 全缓冲精确词组匹配（如 shurufa -> 输入法、nihao -> 你好）
+            if allCompletePinyin {
+                for phrase in phraseDictionary.exactMatches(for: sylTexts, limit: 6) {
+                    let entries = resolveEntries(for: phrase.word)
+                    appendUnique(
+                        CandidateItem(
+                            text: phrase.word,
+                            source: .pinyinPhrase,
+                            entries: entries,
+                            consumedInputLength: normalized.count,
+                            score: phrase.weight
+                        )
+                    )
+                }
+            }
+
+            // 2b. Viterbi 动态规划整句组词（如 jintiantianqizhenhao -> 今天天气真好）
+            if let composed = phraseDictionary.composeSentence(
+                tokens: tokens,
+                topSingleChar: { [weak self] syl in
+                    guard let self else { return nil }
+                    if let first = self.pinyinExactIndex[syl]?.first {
+                        return (first.char, 1000)
+                    }
+                    if let prefixFirst = self.firstCharWithPinyinPrefix(syl) {
+                        return (prefixFirst.char, 100)
+                    }
+                    return nil
+                }
+            ) {
+                let entries = resolveEntries(for: composed.text)
+                if entries.count >= 2 {
+                    appendUnique(
+                        CandidateItem(
+                            text: composed.text,
+                            source: .pinyinSentence,
+                            entries: entries,
+                            consumedInputLength: normalized.count,
+                            score: composed.score
+                        )
+                    )
+                }
+            }
+
+            // 2c. 声母简拼匹配（如 nh -> 你好, srf -> 输入法, jt -> 今天）
+            if tokens.allSatisfy({ $0.text.count == 1 }) && normalized.count >= 2 && normalized.count <= 4 {
+                for phrase in phraseDictionary.initialMatches(for: normalized, limit: 5) {
+                    let entries = resolveEntries(for: phrase.word)
+                    appendUnique(
+                        CandidateItem(
+                            text: phrase.word,
+                            source: .pinyinPhrase,
+                            entries: entries,
+                            consumedInputLength: normalized.count,
+                            score: phrase.weight
+                        )
+                    )
+                }
+            }
+
+            // 2d. 前缀词组（支持长句逐段选词：如打 `jintiantianqi` 先选 `今天`，剩余 `tianqi` 继续选）
+            let maxPrefixSpan = min(4, tokens.count - 1)
+            if maxPrefixSpan >= 2 {
+                for span in stride(from: maxPrefixSpan, through: 2, by: -1) {
+                    let prefixTokens = Array(tokens.prefix(span))
+                    guard prefixTokens.allSatisfy(\.isCompleteSyllable) else { continue }
+                    let consumed = prefixTokens.last?.endOffset ?? normalized.count
+                    for phrase in phraseDictionary.exactMatches(for: prefixTokens.map(\.text), limit: 3) {
+                        let entries = resolveEntries(for: phrase.word)
+                        appendUnique(
+                            CandidateItem(
+                                text: phrase.word,
+                                source: .pinyinPhrase,
+                                entries: entries,
+                                consumedInputLength: consumed,
+                                score: phrase.weight
+                            )
+                        )
+                    }
+                }
+            }
+
+            // 2e. 首音节单字候选（方便用户随时从长句开头逐字微调）
+            if let firstToken = tokens.first {
+                let firstMatches = pinyinExactIndex[firstToken.text] ?? []
+                for entry in firstMatches.prefix(8) {
+                    appendUnique(
+                        CandidateItem(
+                            text: entry.char,
+                            source: .pinyinSingle,
+                            entries: [entry],
+                            consumedInputLength: firstToken.endOffset,
+                            score: 100
+                        )
+                    )
+                }
+            }
+        }
+
+        // 3. 单音节拼音检索（按 25 亿语料真实字频排序）+ 同码五笔混输补充
+        if let exactChars = pinyinExactIndex[normalized] {
+            for entry in exactChars {
+                appendUnique(
+                    CandidateItem(
+                        text: entry.char,
+                        source: .pinyinSingle,
+                        entries: [entry],
+                        consumedInputLength: normalized.count,
+                        score: 500
+                    )
+                )
+            }
+        }
+
+        // 若当前既是合法拼音也是五笔码（例如 me -> 么[拼] + 骨[五]），把五笔直出紧随其后展示
+        if !wubiHits.isEmpty {
+            for entry in wubiHits.prefix(3) {
+                appendUnique(
+                    CandidateItem(
+                        text: entry.char,
+                        source: .wubiExact,
+                        entries: [entry],
+                        consumedInputLength: normalized.count,
+                        score: 400
+                    )
+                )
+            }
+        }
+
+        // 4. 拼音前缀与五笔前缀兜底（保证敲前 1-2 个字母就有及时反馈）
+        if results.count < limit {
+            for entry in allEntries where results.count < limit {
+                if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
+                    appendUnique(
+                        CandidateItem(
+                            text: entry.char,
+                            source: .pinyinSingle,
+                            entries: [entry],
+                            consumedInputLength: normalized.count,
+                            score: 10
+                        )
+                    )
+                }
+            }
+        }
+        if results.count < limit && normalized.count <= 4 {
+            for entry in allEntries where results.count < limit {
+                if entry.wubiFull.hasPrefix(normalized) || (entry.wubiShort?.hasPrefix(normalized) ?? false) {
+                    appendUnique(
+                        CandidateItem(
+                            text: entry.char,
+                            source: .wubiExact,
+                            entries: [entry],
+                            consumedInputLength: normalized.count,
+                            score: 5
+                        )
+                    )
                 }
             }
         }
@@ -177,10 +404,11 @@ public final class ZiguEngine: ObservableObject {
 
     @discardableResult
     public func moveSelection(delta: Int) -> EngineAction {
-        guard case .pinyin = mode, !candidates.isEmpty else { return .ignored }
+        guard case .pinyin = mode, !candidateItems.isEmpty else { return .ignored }
         let previousChar = highlightedEntry?.char
-        let count = candidates.count
+        let count = candidateItems.count
         selectedIndex = (selectedIndex + delta % count + count) % count
+        syncFocusedCharForCurrentCandidate()
         syncAutoExpandIfNeeded()
         if isCardExpanded, highlightedEntry?.char != previousChar {
             replayBreakdownAnimation()
@@ -188,9 +416,40 @@ public final class ZiguEngine: ObservableObject {
         return .updated
     }
 
+    /// 在多字词组/整句候选内切换要拆解的单字（如在 `[输] 入 法` 中切到 `入` 或 `法`）。
+    @discardableResult
+    public func selectFocusedChar(at index: Int) -> EngineAction {
+        guard case .pinyin = mode,
+              let item = selectedCandidateItem,
+              item.entries.indices.contains(index) else {
+            return .ignored
+        }
+        guard focusedCharIndex != index else {
+            replayBreakdownAnimation()
+            return .updated
+        }
+        focusedCharIndex = index
+        if isCardExpanded {
+            replayBreakdownAnimation()
+        }
+        return .updated
+    }
+
+    @discardableResult
+    public func moveFocusedChar(delta: Int) -> EngineAction {
+        guard case .pinyin = mode,
+              let item = selectedCandidateItem,
+              item.entries.count > 1 else {
+            return .ignored
+        }
+        let count = item.entries.count
+        let next = (focusedCharIndex + delta % count + count) % count
+        return selectFocusedChar(at: next)
+    }
+
     @discardableResult
     public func setCardExpanded(_ expanded: Bool) -> EngineAction {
-        guard !candidates.isEmpty else { return .ignored }
+        guard !candidateItems.isEmpty else { return .ignored }
         let wasExpanded = isCardExpanded
         if !expanded, case .wubiPractice = mode {
             mode = .pinyin
@@ -239,15 +498,25 @@ public final class ZiguEngine: ObservableObject {
     public func commitSelected() -> EngineAction {
         switch mode {
         case .pinyin:
-            guard let entry = highlightedEntry else {
+            guard let item = selectedCandidateItem else {
                 guard !buffer.isEmpty else { return .ignored }
                 let raw = buffer
                 resetSession()
                 return .committed(text: raw, practiced: false)
             }
-            recordMastery(for: entry.char, practiced: false)
-            resetSession()
-            return .committed(text: entry.char, practiced: false)
+            for entry in item.entries {
+                recordMastery(for: entry.char, practiced: false)
+            }
+
+            // 支持整句逐段选词：若只消耗了部分拼音缓冲，保留剩余拼音继续组词！
+            if item.consumedInputLength > 0 && item.consumedInputLength < buffer.count {
+                buffer = String(buffer.dropFirst(item.consumedInputLength))
+                refreshCandidates()
+                return .partialCommitted(text: item.text)
+            } else {
+                resetSession()
+                return .committed(text: item.text, practiced: false)
+            }
 
         case .wubiPractice(let target, _, _):
             recordMastery(for: target.char, practiced: false)
@@ -258,7 +527,7 @@ public final class ZiguEngine: ObservableObject {
 
     @discardableResult
     public func commitCandidate(at index: Int) -> EngineAction {
-        guard case .pinyin = mode, candidates.indices.contains(index) else { return .ignored }
+        guard case .pinyin = mode, candidateItems.indices.contains(index) else { return .ignored }
         selectedIndex = index
         return commitSelected()
     }
@@ -289,9 +558,11 @@ public final class ZiguEngine: ObservableObject {
     private func refreshCandidates() {
         let previousChar = highlightedEntry?.char
         let wasExpanded = isCardExpanded
-        candidates = lookup(query: buffer)
+        candidateItems = lookupCandidates(query: buffer)
+        candidates = candidateItems.compactMap { $0.entries.first }
         selectedIndex = 0
-        if candidates.isEmpty {
+        syncFocusedCharForCurrentCandidate()
+        if candidateItems.isEmpty {
             isCardExpanded = false
         } else {
             syncAutoExpandIfNeeded()
@@ -301,8 +572,38 @@ public final class ZiguEngine: ObservableObject {
         }
     }
 
+    /// 在词组/整句中智能挑选最值得展示拆字的单字：优先易忘字 -> 其次未跟打过的 4 码字 -> 否则首字。
+    private func syncFocusedCharForCurrentCandidate() {
+        guard let item = selectedCandidateItem, item.entries.count > 1 else {
+            focusedCharIndex = 0
+            return
+        }
+        if let trickyIdx = item.entries.firstIndex(where: { $0.isTricky && !masteryRecord(for: $0.char).isFamiliar }) {
+            focusedCharIndex = trickyIdx
+            return
+        }
+        if let unpracticedFourKey = item.entries.firstIndex(where: {
+            $0.wubiFull.count == 4 && masteryRecord(for: $0.char).practicedCount == 0
+        }) {
+            focusedCharIndex = unpracticedFourKey
+            return
+        }
+        focusedCharIndex = 0
+    }
+
+    private func resolveEntries(for word: String) -> [CharacterEntry] {
+        word.compactMap { ch in
+            let s = String(ch)
+            return charIndex[s]
+        }
+    }
+
+    private func firstCharWithPinyinPrefix(_ prefix: String) -> CharacterEntry? {
+        allEntries.first { $0.pinyin.contains(where: { $0.hasPrefix(prefix) }) }
+    }
+
     private func syncAutoExpandIfNeeded() {
-        guard autoExpandTricky, let entry = highlightedEntry else { return }
+        guard autoExpandTricky, let item = selectedCandidateItem, !item.isMultiChar, let entry = highlightedEntry else { return }
         if entry.isTricky {
             isCardExpanded = true
         }
@@ -310,8 +611,10 @@ public final class ZiguEngine: ObservableObject {
 
     private func resetSession() {
         buffer = ""
+        candidateItems = []
         candidates = []
         selectedIndex = 0
+        focusedCharIndex = 0
         mode = .pinyin
         isCardExpanded = false
     }

@@ -116,7 +116,7 @@ func fullTSVDictionaryLoadsAndPreservesCuratedEntries() throws {
     #expect(zhong?.char == "中")
     #expect(zhong?.wubiFull == "khk")
 
-    let guo = engine.lookup(query: "guo").first
+    let guo = engine.lookup(query: "guo").first(where: { $0.char == "国" })
     #expect(guo?.char == "国")
     #expect(guo?.wubiFull == "lgyi")
 
@@ -160,4 +160,57 @@ func breakdownMotionTriggersOnExpandSwitchAndReplay() throws {
     } else {
         Issue.record("Expected to remain in wubiPractice with typed progress preserved")
     }
+}
+
+@Test("纯 Swift 拼音切分器与高频词组整句连打、逐段上屏")
+func phraseAndSentenceCompositionAndPartialCommit() throws {
+    let seg1 = PinyinSegmenter.segment("shurufa").map(\.text)
+    #expect(seg1 == ["shu", "ru", "fa"])
+
+    let seg2 = PinyinSegmenter.segment("jintiantianqi").map(\.text)
+    #expect(seg2 == ["jin", "tian", "tian", "qi"])
+
+    let engine = try ZiguEngine.loadBundledDefault()
+    #expect(engine.phraseDictionary.phraseCount >= 40_000)
+
+    for ch in "shurufa" { engine.handleLetter(ch) }
+    #expect(engine.candidateItems.first?.text == "输入法")
+    #expect(engine.candidateItems.first?.entries.count == 3)
+    #expect(engine.formattedPreedit == "shu'ru'fa")
+
+    // 词组拆字聚焦切换
+    engine.setCardExpanded(true)
+    engine.selectFocusedChar(at: 2)
+    #expect(engine.highlightedEntry?.char == "法")
+
+    // 整句连打 + 逐段选词保留剩余拼音
+    engine.handleEscape()
+    engine.handleEscape()
+    for ch in "jintiantianqi" { engine.handleLetter(ch) }
+    #expect(engine.candidateItems.first?.text == "今天天气")
+
+    if let prefixIdx = engine.candidateItems.firstIndex(where: { $0.text == "今天" }) {
+        let action = engine.commitCandidate(at: prefixIdx)
+        #expect(action == .partialCommitted(text: "今天"))
+        #expect(engine.buffer == "tianqi")
+        #expect(engine.candidateItems.first?.text == "天气")
+    } else {
+        Issue.record("Expected prefix phrase candidate 「今天」 for jintiantianqi")
+    }
+}
+
+@Test("拼音与 98 五笔混合输入通道：纯五笔码直出与同码共存")
+func pinyinAndWubiHybridCandidateSupport() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+
+    let jvko = engine.lookupCandidates(query: "jvko")
+    #expect(jvko.first?.text == "照")
+    #expect(jvko.first?.source == .wubiExact)
+
+    let hjg = engine.lookupCandidates(query: "hjg")
+    #expect(hjg.first?.text == "旧")
+    #expect(hjg.first?.source == .wubiExact)
+
+    let me = engine.lookupCandidates(query: "me")
+    #expect(me.contains(where: { $0.text == "骨" && $0.source == .wubiExact }))
 }

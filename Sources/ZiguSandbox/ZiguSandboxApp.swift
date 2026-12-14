@@ -127,6 +127,9 @@ final class SandboxViewModel: ObservableObject {
             } else {
                 statusBanner = "已上屏「\(text)」— 按 ↓ 可看拆字卡，按 Tab 可原地五笔跟打"
             }
+        case .partialCommitted(let text):
+            committedText.append(text)
+            statusBanner = "已分段上屏「\(text)」，继续选择剩余拼音"
         case .updated, .ignored:
             break
         }
@@ -172,8 +175,27 @@ final class SandboxViewModel: ObservableObject {
             return engine.setCardExpanded(false) != .ignored
 
         case 44: // '/' or '?' toggles breakdown card
-            if !engine.candidates.isEmpty {
+            if !engine.candidateItems.isEmpty {
                 return engine.toggleCardExpanded() != .ignored
+            }
+            return false
+
+        case 24: // '=' replays inline breakdown animation
+            if !engine.buffer.isEmpty, engine.isCardExpanded {
+                engine.replayBreakdownAnimation()
+                return true
+            }
+            return false
+
+        case 33: // '[' previous char in phrase
+            if engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true {
+                return engine.moveFocusedChar(delta: -1) != .ignored
+            }
+            return false
+
+        case 30: // ']' next char in phrase
+            if engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true {
+                return engine.moveFocusedChar(delta: 1) != .ignored
             }
             return false
 

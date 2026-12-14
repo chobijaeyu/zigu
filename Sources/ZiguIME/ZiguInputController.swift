@@ -108,6 +108,22 @@ final class ZiguInputController: IMKInputController {
             engine.replayBreakdownAnimation()
             return true
 
+        case 33: // '[': 词组拆字卡展开时切换到前一个字
+            guard !engine.buffer.isEmpty, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
+                return false
+            }
+            let action = engine.moveFocusedChar(delta: -1)
+            apply(action: action, client: client)
+            return true
+
+        case 30: // ']': 词组拆字卡展开时切换到后一个字
+            guard !engine.buffer.isEmpty, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
+                return false
+            }
+            let action = engine.moveFocusedChar(delta: 1)
+            apply(action: action, client: client)
+            return true
+
         case 49, 36: // Space / Return: 上屏当前高亮候选
             guard !engine.buffer.isEmpty else { return false }
             let action = engine.commitSelected()
@@ -125,7 +141,7 @@ final class ZiguInputController: IMKInputController {
                 return true
             }
 
-            if let digit = Int(String(ch)), digit >= 1, digit <= 7, !engine.candidates.isEmpty {
+            if let digit = Int(String(ch)), digit >= 1, digit <= 7, !engine.candidateItems.isEmpty {
                 if case .pinyin = engine.mode {
                     let action = engine.commitCandidate(at: digit - 1)
                     apply(action: action, client: client)
@@ -147,6 +163,20 @@ final class ZiguInputController: IMKInputController {
             client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
             windowController.hide()
 
+        case .partialCommitted(let text):
+            client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            let preedit = engine.formattedPreedit
+            let marked = NSAttributedString(
+                string: preedit,
+                attributes: [.underlineStyle: NSUnderlineStyle.single.rawValue]
+            )
+            client.setMarkedText(
+                marked,
+                selectionRange: NSRange(location: preedit.count, length: 0),
+                replacementRange: NSRange(location: NSNotFound, length: 0)
+            )
+            windowController.update(anchorRect: cursorRect(for: client))
+
         case .updated:
             if engine.buffer.isEmpty {
                 client.setMarkedText(
@@ -156,15 +186,16 @@ final class ZiguInputController: IMKInputController {
                 )
                 windowController.hide()
             } else {
+                let preedit = engine.formattedPreedit
                 let marked = NSAttributedString(
-                    string: engine.buffer,
+                    string: preedit,
                     attributes: [
                         .underlineStyle: NSUnderlineStyle.single.rawValue
                     ]
                 )
                 client.setMarkedText(
                     marked,
-                    selectionRange: NSRange(location: engine.buffer.count, length: 0),
+                    selectionRange: NSRange(location: preedit.count, length: 0),
                     replacementRange: NSRange(location: NSNotFound, length: 0)
                 )
                 windowController.update(anchorRect: cursorRect(for: client))

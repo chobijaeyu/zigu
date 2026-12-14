@@ -199,9 +199,52 @@ public enum InputMode: Equatable, Sendable {
     case wubiPractice(target: CharacterEntry, typed: String, lastMismatch: String?)
 }
 
-/// 引擎处理按键后的明确结果，方便沙盒 App 与未来 IMKit 统一消费。
+/// 候选词来源：原生支持「拼音整句 / 拼音词组 / 拼音单字 / 98五笔直出」混合输入。
+public enum CandidateSource: String, Codable, Equatable, Hashable, Sendable {
+    case pinyinSentence
+    case pinyinPhrase
+    case pinyinSingle
+    case wubiExact
+
+    public var badgeText: String? {
+        switch self {
+        case .wubiExact: return "五"
+        default: return nil
+        }
+    }
+}
+
+/// 统一候选条目：既支持单字也支持词组/整句，并携带逐字 98 五笔条目与消耗的输入长度。
+public struct CandidateItem: Equatable, Hashable, Identifiable, Sendable {
+    public var id: String { "\(source.rawValue)-\(text)-\(consumedInputLength)" }
+    public let text: String
+    public let source: CandidateSource
+    public let entries: [CharacterEntry]
+    public let consumedInputLength: Int
+    public let score: Int
+
+    public var isMultiChar: Bool { entries.count > 1 }
+    public var singleEntry: CharacterEntry? { entries.count == 1 ? entries[0] : nil }
+
+    public init(
+        text: String,
+        source: CandidateSource,
+        entries: [CharacterEntry],
+        consumedInputLength: Int,
+        score: Int = 0
+    ) {
+        self.text = text
+        self.source = source
+        self.entries = entries
+        self.consumedInputLength = consumedInputLength
+        self.score = score
+    }
+}
+
+/// 引擎处理按键后的明确结果，方便沙盒 App 与 IMKit 统一消费。
 public enum EngineAction: Equatable, Sendable {
     case updated
     case committed(text: String, practiced: Bool)
+    case partialCommitted(text: String)
     case ignored
 }
