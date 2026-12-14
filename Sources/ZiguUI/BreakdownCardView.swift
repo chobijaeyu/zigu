@@ -116,6 +116,11 @@ public struct BreakdownCardView: View {
         }
     }
 
+    private var isPracticing: Bool {
+        if case .wubiPractice = mode { return true }
+        return false
+    }
+
     private func cardContent(progress t: Double) -> some View {
         ZStack(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 10) {
@@ -126,21 +131,13 @@ public struct BreakdownCardView: View {
                     skippedRow
                 }
 
-                Text(entry.ruleSummary)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.primary.opacity(0.84))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(1.5)
-
                 if case .wubiPractice(_, let typed, let mismatch) = mode {
                     practiceBar(typed: typed, mismatch: mismatch)
-                } else {
-                    footerActionRow
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .frame(width: Self.cardWidth, alignment: .leading)
+            .frame(minWidth: Self.cardWidth, idealWidth: Self.cardWidth, maxWidth: .infinity, alignment: .leading)
 
             if canAnimateDecomposition && t < 1.0 {
                 flyingStepSparksOverlay(progress: t)
@@ -149,10 +146,10 @@ public struct BreakdownCardView: View {
         }
     }
 
-    // MARK: - Top Header (76×76 Stage + Char/Code Meta)
+    // MARK: - Top Header (76×76 Stage + Char/Code Meta + Right-Aligned Practice Button + Summary)
 
     private func topHeaderRow(progress t: Double) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Button {
                 if canAnimateDecomposition {
                     onReplayMotion?()
@@ -161,38 +158,54 @@ public struct BreakdownCardView: View {
                 glyphStageBox(progress: t)
             }
             .buttonStyle(.plain)
-            .help(canAnimateDecomposition ? "点击重播拆字动效（或按 0 键）" : "待核对拆分的字")
+            .help(canAnimateDecomposition ? "点击重播拆字动效（或按 0 键）" : "当前字暂未收录部件拆分")
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text(entry.char)
-                        .font(.system(size: 20, weight: .bold))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .center, spacing: 7) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(entry.char)
+                            .font(.system(size: 20, weight: .bold))
 
-                    Text(entry.wubiFull.uppercased())
-                        .font(.system(size: 16, weight: .bold, design: .monospaced))
-                        .tracking(1.1)
-                        .foregroundStyle(Color.accentColor)
+                        Text(entry.wubiFull.uppercased())
+                            .font(.system(size: 16, weight: .bold, design: .monospaced))
+                            .tracking(1.1)
+                            .foregroundStyle(Color.accentColor)
 
-                    if let short = entry.wubiShort, short != entry.wubiFull {
-                        Text("简 \(short.uppercased())")
-                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Color.primary.opacity(0.06)))
+                        if let short = entry.wubiShort, short != entry.wubiFull {
+                            Text("简 \(short.uppercased())")
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Color.primary.opacity(0.06)))
+                        }
                     }
 
-                    if let tag = entry.tag {
-                        Text(tag)
-                            .font(.system(size: 10, weight: .medium))
+                    Spacer(minLength: 6)
+
+                    if !isPracticing, let onStartPractice {
+                        Button {
+                            onStartPractice()
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "keyboard")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(practiceButtonTitle)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                            }
                             .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                            .padding(.horizontal, 8.5)
+                            .padding(.vertical, 3.5)
+                            .background(
+                                Capsule().fill(Color.accentColor.opacity(0.12))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
 
-                HStack(spacing: 8) {
+                HStack(spacing: 7) {
                     Text(entry.pinyin.joined(separator: " / "))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
@@ -210,10 +223,32 @@ public struct BreakdownCardView: View {
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.secondary.opacity(0.85))
                     }
-                }
-            }
 
-            Spacer(minLength: 0)
+                    if let tag = entry.tag {
+                        Text(tag)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                    }
+
+                    if let onOpenMap {
+                        Button("五区地图") {
+                            onOpenMap()
+                        }
+                        .buttonStyle(.link)
+                        .font(.system(size: 10, weight: .medium))
+                    }
+                }
+
+                Text(entry.ruleSummary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.primary.opacity(0.82))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(1.5)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -309,7 +344,7 @@ public struct BreakdownCardView: View {
         return WubiKeyGuide98.otherFamilyGlyphs(for: step.key, excluding: step.root, limit: 4)
     }
 
-    // MARK: - Skipped Row & Footer Actions
+    // MARK: - Skipped Row
 
     private var skippedRow: some View {
         HStack(spacing: 5) {
@@ -330,55 +365,6 @@ public struct BreakdownCardView: View {
             Text("超 4 码取前三末一")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary.opacity(0.8))
-        }
-    }
-
-    private var footerActionRow: some View {
-        HStack(spacing: 8) {
-            if canAnimateDecomposition {
-                Button {
-                    onReplayMotion?()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 9.5, weight: .semibold))
-                        Text("0 重播")
-                            .font(.system(size: 10.5, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-            }
-
-            if let onOpenMap {
-                Button("2分钟地图") {
-                    onOpenMap()
-                }
-                .buttonStyle(.link)
-                .font(.system(size: 10.5, weight: .medium))
-            }
-
-            Spacer(minLength: 4)
-
-            if let onStartPractice {
-                Button {
-                    onStartPractice()
-                } label: {
-                    HStack(spacing: 3.5) {
-                        Image(systemName: "keyboard")
-                            .font(.system(size: 9.5, weight: .semibold))
-                        Text(practiceButtonTitle)
-                            .font(.system(size: 10.5, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule().fill(Color.accentColor.opacity(0.12))
-                    )
-                }
-                .buttonStyle(.plain)
-            }
         }
     }
 
