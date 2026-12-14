@@ -17,10 +17,42 @@ public enum FullDictionaryLoader {
               let content = try? String(contentsOf: url, encoding: .utf8) else {
             return []
         }
-        return parseTSV(content)
+        let verifiedOverrides = loadVerifiedCommonOverrides()
+        return parseTSV(content, verifiedOverrides: verifiedOverrides)
+    }
+
+    private struct VerifiedCommonOverride {
+        let wubiFull: String
+        let roots: [String]
+        let ruleSummary: String
+    }
+
+    private static func loadVerifiedCommonOverrides() -> [String: VerifiedCommonOverride] {
+        guard let url = Bundle.module.url(forResource: "wubi98_verified_common", withExtension: "tsv"),
+              let content = try? String(contentsOf: url, encoding: .utf8) else {
+            return [:]
+        }
+        var result: [String: VerifiedCommonOverride] = [:]
+        for rawLine in content.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("#") { continue }
+            let cols = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard cols.count >= 4 else { continue }
+            let char = cols[0].trimmingCharacters(in: .whitespaces)
+            let wubiFull = cols[1].trimmingCharacters(in: .whitespaces).lowercased()
+            let roots = cols[2].split(separator: " ").map(String.init)
+            let summary = cols[3].trimmingCharacters(in: .whitespaces)
+            guard !char.isEmpty, !wubiFull.isEmpty, roots.count == wubiFull.count else { continue }
+            result[char] = VerifiedCommonOverride(wubiFull: wubiFull, roots: roots, ruleSummary: summary)
+        }
+        return result
     }
 
     public static func parseTSV(_ content: String) -> [CharacterEntry] {
+        parseTSV(content, verifiedOverrides: [:])
+    }
+
+    private static func parseTSV(_ content: String, verifiedOverrides: [String: VerifiedCommonOverride]) -> [CharacterEntry] {
         var entries: [CharacterEntry] = []
         entries.reserveCapacity(4096)
 
@@ -44,22 +76,38 @@ public enum FullDictionaryLoader {
 
             guard !char.isEmpty, !pinyins.isEmpty, !wubiFull.isEmpty else { continue }
 
-            let steps = buildSteps(wubiFull: wubiFull, rootsRaw: rootsRaw)
-            let summary = buildSummary(wubiFull: wubiFull, wubiShort: wubiShort, steps: steps)
-
-            entries.append(
-                CharacterEntry(
-                    char: char,
-                    pinyin: pinyins,
-                    wubiFull: wubiFull,
-                    wubiShort: wubiShort,
-                    steps: steps,
-                    skipped: [],
-                    ruleSummary: summary,
-                    tag: nil,
-                    isVerified: false
+            if let verified = verifiedOverrides[char], verified.wubiFull == wubiFull {
+                let steps = buildSteps(wubiFull: wubiFull, rootsRaw: verified.roots)
+                entries.append(
+                    CharacterEntry(
+                        char: char,
+                        pinyin: pinyins,
+                        wubiFull: wubiFull,
+                        wubiShort: wubiShort,
+                        steps: steps,
+                        skipped: [],
+                        ruleSummary: verified.ruleSummary,
+                        tag: nil,
+                        isVerified: true
+                    )
                 )
-            )
+            } else {
+                let steps = buildSteps(wubiFull: wubiFull, rootsRaw: rootsRaw)
+                let summary = buildSummary(wubiFull: wubiFull, wubiShort: wubiShort, steps: steps)
+                entries.append(
+                    CharacterEntry(
+                        char: char,
+                        pinyin: pinyins,
+                        wubiFull: wubiFull,
+                        wubiShort: wubiShort,
+                        steps: steps,
+                        skipped: [],
+                        ruleSummary: summary,
+                        tag: nil,
+                        isVerified: false
+                    )
+                )
+            }
         }
         return entries
     }
