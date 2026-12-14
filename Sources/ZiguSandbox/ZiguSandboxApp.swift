@@ -31,7 +31,7 @@ final class SandboxViewModel: ObservableObject {
     let blindQuizModel = BlindQuizModel()
 
     @Published var committedText: String = ""
-    @Published var statusBanner: String = "←/→ 选词 · Tab 整句练块（一次只独立想一键）· ↓ 逐层提示 · Space 整句上屏"
+    @Published var statusBanner: String = "←/→ 选词 · Tab 整句跟打（直接讲清拆字原理与同区选键）· Space 整句上屏"
     @Published var showWubiMap: Bool = false
     @Published var showAnimationLab: Bool = false
     @Published var showZoneWarmup: Bool = false
@@ -42,10 +42,9 @@ final class SandboxViewModel: ObservableObject {
 
     let quickSamples: [(label: String, pinyin: String)] = [
         ("今天天气真好", "jintiantianqizhenhao"),
+        ("木头桌子", "mutouzhuozi"),
         ("今天全部完成", "jintianquanbuwancheng"),
         ("认识一下", "renshiyixia"),
-        ("太阳很大", "taiyanghenda"),
-        ("时间很快", "shijianhenkuai"),
         ("输入法", "shurufa"),
         ("赢 (易忘字)", "ying")
     ]
@@ -384,20 +383,20 @@ struct SandboxContentView: View {
                 HStack(spacing: 8) {
                     Text("字骨 · Zigu")
                         .font(.system(size: 19, weight: .bold))
-                    Text("v1.0 冷启动练块")
+                    Text("v1.1 透明原理解释")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Color.accentColor.opacity(0.12)))
                 }
-                Text("一句最多练一块，一块只独立想一键；练完或按空格均完整上屏整句")
+                Text("一句练一块：直接讲清「为什么这么拆」与「同区 5 键为什么选这个键」")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
             Spacer()
 
-            Toggle("冷启动防泄题", isOn: $engine.guidedColdStartEnabled)
+            Toggle("透明原理解释", isOn: $engine.transparentGuidanceMode)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 11.5))
 
