@@ -199,20 +199,51 @@ func phraseAndSentenceCompositionAndPartialCommit() throws {
     }
 }
 
-@Test("拼音与 98 五笔混合输入通道：纯五笔码直出与同码共存")
-func pinyinAndWubiHybridCandidateSupport() throws {
+@Test("Shift 三态方案切换：拼音 -> 98五笔 -> 英文 -> 拼音，各模式独立互不干扰")
+func shiftThreeStateSchemeCyclingAndIsolation() throws {
     let engine = try ZiguEngine.loadBundledDefault()
+    #expect(engine.inputScheme == .pinyin)
 
-    let jvko = engine.lookupCandidates(query: "jvko")
-    #expect(jvko.first?.text == "照")
-    #expect(jvko.first?.source == .wubiExact)
+    // 1. 纯拼音模式：打 ziji 出「自己」，不混入五笔候选
+    let pyZiji = engine.lookupCandidates(query: "ziji")
+    #expect(pyZiji.first?.text == "自己")
+    #expect(pyZiji.allSatisfy { $0.source != .wubiExact })
 
-    let hjg = engine.lookupCandidates(query: "hjg")
-    #expect(hjg.first?.text == "旧")
-    #expect(hjg.first?.source == .wubiExact)
+    // 输入中途按 Shift 切换：保留并上屏当前原始字母，切入 98 五笔模式
+    for ch in "abc" { engine.handleLetter(ch) }
+    let toWubi = engine.cycleInputScheme()
+    #expect(toWubi.newScheme == .wubi)
+    #expect(toWubi.committedRawBuffer == "abc")
+    #expect(engine.buffer == "")
 
-    let me = engine.lookupCandidates(query: "me")
-    #expect(me.contains(where: { $0.text == "骨" && $0.source == .wubiExact }))
+    // 2. 纯 98 五笔模式：一级简码直出（g -> 一, r -> 的）+ 四码单字（jvko -> 照）+ 四码词组（thnn -> 自己）
+    #expect(engine.lookupCandidates(query: "g").first?.text == "一")
+    #expect(engine.lookupCandidates(query: "r").first?.text == "的")
+    #expect(engine.lookupCandidates(query: "jvko").first?.text == "照")
+    #expect(engine.lookupCandidates(query: "hjg").first?.text == "旧")
+
+    let thnn = engine.lookupCandidates(query: "thnn")
+    #expect(thnn.first?.text == "自己")
+    #expect(thnn.first?.wubiPhraseFormula == "TH·NN")
+    if let jiaoIdx = thnn.firstIndex(where: { $0.text == "臫" }) {
+        #expect(jiaoIdx > 0)
+    }
+
+    let ltif = engine.lookupCandidates(query: "ltif")
+    #expect(ltif.contains(where: { $0.text == "输入法" && $0.wubiPhraseFormula == "L·T·IF" }))
+
+    let watc = engine.lookupCandidates(query: "watc")
+    #expect(watc.contains(where: { $0.text == "人工智能" && $0.wubiPhraseFormula == "W·A·T·C" }))
+
+    // 3. 再按 Shift 切入英文模式：拦截器直接放行
+    let toEnglish = engine.cycleInputScheme()
+    #expect(toEnglish.newScheme == .english)
+    #expect(engine.handleLetter("a") == .ignored)
+    #expect(engine.buffer == "")
+
+    // 4. 再按 Shift 回到拼音模式
+    let backToPinyin = engine.cycleInputScheme()
+    #expect(backToPinyin.newScheme == .pinyin)
 }
 
 @Test("同音字候选分页与当前页数字选字：ji 可翻页找到「己」，ziji 直接出「自己」")
@@ -249,30 +280,4 @@ func candidatePaginationFindsHomophonesAndCommitsCurrentPage() throws {
 
     let action = engine.commitCandidateOnCurrentPage(at: pageOffset)
     #expect(action == .committed(text: "己", practiced: false))
-}
-
-@Test("98 五笔四码词组直出与高频优先：thnn 优先出「自己」而非生僻字「臫」，并生成词码公式")
-func wubiFourKeyPhraseEncodingAndHybridRanking() throws {
-    let engine = try ZiguEngine.loadBundledDefault()
-
-    // 两字词：自己 (自 thd -> th, 己 nngn -> nn) => thnn，排在生僻字「臫」前面
-    let thnn = engine.lookupCandidates(query: "thnn")
-    #expect(thnn.first?.text == "自己")
-    #expect(thnn.first?.source == .wubiExact)
-    #expect(thnn.first?.wubiPhraseFormula == "TH·NN")
-    if let jiaoIdx = thnn.firstIndex(where: { $0.text == "臫" }) {
-        #expect(jiaoIdx > 0)
-    }
-
-    // 三字词：输入法 (输 l + 入 t + 法 if) => ltif
-    let ltif = engine.lookupCandidates(query: "ltif")
-    #expect(ltif.contains(where: { $0.text == "输入法" && $0.source == .wubiExact && $0.wubiPhraseFormula == "L·T·IF" }))
-
-    // 四字词：人工智能 (人 w + 工 a + 智 t + 能 c) => watc
-    let watc = engine.lookupCandidates(query: "watc")
-    #expect(watc.contains(where: { $0.text == "人工智能" && $0.source == .wubiExact && $0.wubiPhraseFormula == "W·A·T·C" }))
-
-    // 常用单字依然优先：jvko => 照
-    let jvko = engine.lookupCandidates(query: "jvko")
-    #expect(jvko.first?.text == "照")
 }

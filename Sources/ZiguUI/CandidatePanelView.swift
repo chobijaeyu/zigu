@@ -114,10 +114,19 @@ public struct CandidatePanelView: View {
         .padding(.vertical, 6)
     }
 
-    /// 默认紧凑态：仿 macOS 原生横排候选条 + 当前高亮字的轻量化单行拆字胶囊。
+    /// 默认紧凑态：仿 macOS 原生横排候选条 + 模式徽章 + 当前高亮字的轻量化单行拆字胶囊。
     private var compactHorizontalBar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
+                Text(engine.inputScheme.shortLabel)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 18, height: 18)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                            .fill(engine.inputScheme == .wubi ? Color.orange : Color.accentColor)
+                    )
+
                 Text(engine.formattedPreedit)
                     .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.primary)
@@ -180,7 +189,7 @@ public struct CandidatePanelView: View {
                                     .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
                                     .foregroundStyle(isSelected ? .white : .primary)
 
-                                if let badge = item.source.badgeText {
+                                if engine.inputScheme != .wubi, let badge = item.source.badgeText {
                                     Text(badge)
                                         .font(.system(size: 8.5, weight: .bold))
                                         .foregroundStyle(isSelected ? Color.accentColor : .white)

@@ -21,6 +21,7 @@ public final class ZiguEngine: ObservableObject {
     @Published public private(set) var candidates: [CharacterEntry] = []
     @Published public private(set) var selectedIndex: Int = 0
     @Published public private(set) var focusedCharIndex: Int = 0
+    @Published public private(set) var inputScheme: InputScheme = .pinyin
     @Published public private(set) var mode: InputMode = .pinyin
     @Published public private(set) var mastery: [String: MasteryRecord] = [:]
     @Published public private(set) var isCardExpanded: Bool = false
@@ -29,9 +30,13 @@ public final class ZiguEngine: ObservableObject {
 
     public static let pageSize: Int = 7
 
-    /// 带音节分隔符的输入串预览（如 `shurufa -> shu'ru'fa`）。
+    /// 输入串预览：拼音模式带音节分隔符（如 `shu'ru'fa`），98 五笔模式直接显示编码字母。
     public var formattedPreedit: String {
-        PinyinSegmenter.formattedPreedit(for: buffer)
+        switch inputScheme {
+        case .pinyin:  return PinyinSegmenter.formattedPreedit(for: buffer)
+        case .wubi:    return buffer
+        case .english: return buffer
+        }
     }
 
     public var selectedCandidateItem: CandidateItem? {
@@ -207,19 +212,17 @@ public final class ZiguEngine: ObservableObject {
             }
         }
 
-        let tokens = PinyinSegmenter.segment(normalized)
-        let isPureSingleSyllable = PinyinSegmenter.isValidSyllable(normalized)
-        let wubiHits = (normalized.count <= 4) ? (wubiExactIndex[normalized] ?? []) : []
-        let wubiPhraseHits = (normalized.count == 4) ? (wubiPhraseExactIndex[normalized] ?? []) : []
+        switch inputScheme {
+        case .english:
+            return []
 
-        // 1. 拼五混输通道：精确命中 98 五笔单字或四码词组（如 thnn -> 自己、ltif -> 输入法、jvko -> 照）优先展示五笔直出！
-        // 频率融合：高频常用单字（前 3500 字）与高频四码词组优先，生僻单字（如 rank>=3500 的「臫」）排在常用词组之后。
-        let allCompletePinyin = !tokens.isEmpty && tokens.allSatisfy(\.isCompleteSyllable)
-        if (!wubiHits.isEmpty || !wubiPhraseHits.isEmpty) && !isPureSingleSyllable && !(tokens.count >= 2 && allCompletePinyin) {
+        case .wubi:
+            let wubiHits = (normalized.count <= 4) ? (wubiExactIndex[normalized] ?? []) : []
+            let wubiPhraseHits = (normalized.count == 4) ? (wubiPhraseExactIndex[normalized] ?? []) : []
             let commonSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) < 3_500 }
             let rareSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) >= 3_500 }
 
-            for entry in commonSingleChars.prefix(4) {
+            for entry in commonSingleChars {
                 appendUnique(
                     CandidateItem(
                         text: entry.char,
@@ -230,7 +233,7 @@ public final class ZiguEngine: ObservableObject {
                     )
                 )
             }
-            for phrase in wubiPhraseHits.prefix(6) {
+            for phrase in wubiPhraseHits {
                 let entries = resolveEntries(for: phrase.word)
                 appendUnique(
                     CandidateItem(
@@ -242,7 +245,7 @@ public final class ZiguEngine: ObservableObject {
                     )
                 )
             }
-            for entry in rareSingleChars.prefix(4) {
+            for entry in rareSingleChars {
                 appendUnique(
                     CandidateItem(
                         text: entry.char,
@@ -253,180 +256,182 @@ public final class ZiguEngine: ObservableObject {
                     )
                 )
             }
-        }
-
-        // 2. 多音节连续拼音：词组精确匹配 + Viterbi 动态规划整句组词 + 简拼 + 前缀词组 + 首音节单字
-        if tokens.count >= 2 {
-            let sylTexts = tokens.map(\.text)
-
-            // 2a. 全缓冲精确词组匹配（如 shurufa -> 输入法、nihao -> 你好）
-            if allCompletePinyin {
-                for phrase in phraseDictionary.exactMatches(for: sylTexts, limit: 6) {
-                    let entries = resolveEntries(for: phrase.word)
-                    appendUnique(
-                        CandidateItem(
-                            text: phrase.word,
-                            source: .pinyinPhrase,
-                            entries: entries,
-                            consumedInputLength: normalized.count,
-                            score: phrase.weight
+            if results.count < limit && normalized.count <= 4 {
+                for entry in allEntries where results.count < limit {
+                    if entry.wubiFull.hasPrefix(normalized) || (entry.wubiShort?.hasPrefix(normalized) ?? false) {
+                        appendUnique(
+                            CandidateItem(
+                                text: entry.char,
+                                source: .wubiExact,
+                                entries: [entry],
+                                consumedInputLength: normalized.count,
+                                score: 50
+                            )
                         )
-                    )
-                }
-            }
-
-            // 2b. Viterbi 动态规划整句组词（如 jintiantianqizhenhao -> 今天天气真好）
-            if let composed = phraseDictionary.composeSentence(
-                tokens: tokens,
-                topSingleChar: { [weak self] syl in
-                    guard let self else { return nil }
-                    if let first = self.pinyinExactIndex[syl]?.first {
-                        return (first.char, 1000)
                     }
-                    if let prefixFirst = self.firstCharWithPinyinPrefix(syl) {
-                        return (prefixFirst.char, 100)
-                    }
-                    return nil
-                }
-            ) {
-                let entries = resolveEntries(for: composed.text)
-                if entries.count >= 2 {
-                    appendUnique(
-                        CandidateItem(
-                            text: composed.text,
-                            source: .pinyinSentence,
-                            entries: entries,
-                            consumedInputLength: normalized.count,
-                            score: composed.score
-                        )
-                    )
                 }
             }
+            return results
 
-            // 2c. 声母简拼匹配（如 nh -> 你好, srf -> 输入法, jt -> 今天）
-            if tokens.allSatisfy({ $0.text.count == 1 }) && normalized.count >= 2 && normalized.count <= 4 {
-                for phrase in phraseDictionary.initialMatches(for: normalized, limit: 5) {
-                    let entries = resolveEntries(for: phrase.word)
-                    appendUnique(
-                        CandidateItem(
-                            text: phrase.word,
-                            source: .pinyinPhrase,
-                            entries: entries,
-                            consumedInputLength: normalized.count,
-                            score: phrase.weight
-                        )
-                    )
-                }
-            }
+        case .pinyin:
+            let tokens = PinyinSegmenter.segment(normalized)
+            let allCompletePinyin = !tokens.isEmpty && tokens.allSatisfy(\.isCompleteSyllable)
 
-            // 2d. 前缀词组（支持长句逐段选词：如打 `jintiantianqi` 先选 `今天`，剩余 `tianqi` 继续选）
-            let maxPrefixSpan = min(4, tokens.count - 1)
-            if maxPrefixSpan >= 2 {
-                for span in stride(from: maxPrefixSpan, through: 2, by: -1) {
-                    let prefixTokens = Array(tokens.prefix(span))
-                    guard prefixTokens.allSatisfy(\.isCompleteSyllable) else { continue }
-                    let consumed = prefixTokens.last?.endOffset ?? normalized.count
-                    for phrase in phraseDictionary.exactMatches(for: prefixTokens.map(\.text), limit: 3) {
+            if tokens.count >= 2 {
+                let sylTexts = tokens.map(\.text)
+
+                if allCompletePinyin {
+                    for phrase in phraseDictionary.exactMatches(for: sylTexts, limit: 8) {
                         let entries = resolveEntries(for: phrase.word)
                         appendUnique(
                             CandidateItem(
                                 text: phrase.word,
                                 source: .pinyinPhrase,
                                 entries: entries,
-                                consumedInputLength: consumed,
+                                consumedInputLength: normalized.count,
                                 score: phrase.weight
+                            )
+                        )
+                    }
+                }
+
+                if let composed = phraseDictionary.composeSentence(
+                    tokens: tokens,
+                    topSingleChar: { [weak self] syl in
+                        guard let self else { return nil }
+                        if let first = self.pinyinExactIndex[syl]?.first {
+                            return (first.char, 1000)
+                        }
+                        if let prefixFirst = self.firstCharWithPinyinPrefix(syl) {
+                            return (prefixFirst.char, 100)
+                        }
+                        return nil
+                    }
+                ) {
+                    let entries = resolveEntries(for: composed.text)
+                    if entries.count >= 2 {
+                        appendUnique(
+                            CandidateItem(
+                                text: composed.text,
+                                source: .pinyinSentence,
+                                entries: entries,
+                                consumedInputLength: normalized.count,
+                                score: composed.score
+                            )
+                        )
+                    }
+                }
+
+                if tokens.allSatisfy({ $0.text.count == 1 }) && normalized.count >= 2 && normalized.count <= 4 {
+                    for phrase in phraseDictionary.initialMatches(for: normalized, limit: 6) {
+                        let entries = resolveEntries(for: phrase.word)
+                        appendUnique(
+                            CandidateItem(
+                                text: phrase.word,
+                                source: .pinyinPhrase,
+                                entries: entries,
+                                consumedInputLength: normalized.count,
+                                score: phrase.weight
+                            )
+                        )
+                    }
+                }
+
+                let maxPrefixSpan = min(4, tokens.count - 1)
+                if maxPrefixSpan >= 2 {
+                    for span in stride(from: maxPrefixSpan, through: 2, by: -1) {
+                        let prefixTokens = Array(tokens.prefix(span))
+                        guard prefixTokens.allSatisfy(\.isCompleteSyllable) else { continue }
+                        let consumed = prefixTokens.last?.endOffset ?? normalized.count
+                        for phrase in phraseDictionary.exactMatches(for: prefixTokens.map(\.text), limit: 3) {
+                            let entries = resolveEntries(for: phrase.word)
+                            appendUnique(
+                                CandidateItem(
+                                    text: phrase.word,
+                                    source: .pinyinPhrase,
+                                    entries: entries,
+                                    consumedInputLength: consumed,
+                                    score: phrase.weight
+                                )
+                            )
+                        }
+                    }
+                }
+
+                if let firstToken = tokens.first {
+                    let firstMatches = pinyinExactIndex[firstToken.text] ?? []
+                    for entry in firstMatches.prefix(12) {
+                        appendUnique(
+                            CandidateItem(
+                                text: entry.char,
+                                source: .pinyinSingle,
+                                entries: [entry],
+                                consumedInputLength: firstToken.endOffset,
+                                score: 100
                             )
                         )
                     }
                 }
             }
 
-            // 2e. 首音节单字候选（方便用户随时从长句开头逐字微调）
-            if let firstToken = tokens.first {
-                let firstMatches = pinyinExactIndex[firstToken.text] ?? []
-                for entry in firstMatches.prefix(8) {
-                    appendUnique(
-                        CandidateItem(
-                            text: entry.char,
-                            source: .pinyinSingle,
-                            entries: [entry],
-                            consumedInputLength: firstToken.endOffset,
-                            score: 100
-                        )
-                    )
-                }
-            }
-        }
-
-        // 3. 单音节拼音检索（按 25 亿语料真实字频排序）+ 同码五笔混输补充
-        if let exactChars = pinyinExactIndex[normalized] {
-            for entry in exactChars {
-                appendUnique(
-                    CandidateItem(
-                        text: entry.char,
-                        source: .pinyinSingle,
-                        entries: [entry],
-                        consumedInputLength: normalized.count,
-                        score: 500
-                    )
-                )
-            }
-        }
-
-        // 若当前既是合法拼音也是五笔码（例如 me -> 么[拼] + 骨[五]），把五笔直出紧随其后展示
-        if !wubiHits.isEmpty {
-            for entry in wubiHits.prefix(3) {
-                appendUnique(
-                    CandidateItem(
-                        text: entry.char,
-                        source: .wubiExact,
-                        entries: [entry],
-                        consumedInputLength: normalized.count,
-                        score: 400
-                    )
-                )
-            }
-        }
-
-        // 4. 拼音前缀与五笔前缀兜底（保证敲前 1-2 个字母就有及时反馈）
-        if results.count < limit {
-            for entry in allEntries where results.count < limit {
-                if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
+            if let exactChars = pinyinExactIndex[normalized] {
+                for entry in exactChars {
                     appendUnique(
                         CandidateItem(
                             text: entry.char,
                             source: .pinyinSingle,
                             entries: [entry],
                             consumedInputLength: normalized.count,
-                            score: 10
+                            score: 500
                         )
                     )
                 }
             }
-        }
-        if results.count < limit && normalized.count <= 4 {
-            for entry in allEntries where results.count < limit {
-                if entry.wubiFull.hasPrefix(normalized) || (entry.wubiShort?.hasPrefix(normalized) ?? false) {
-                    appendUnique(
-                        CandidateItem(
-                            text: entry.char,
-                            source: .wubiExact,
-                            entries: [entry],
-                            consumedInputLength: normalized.count,
-                            score: 5
-                        )
-                    )
-                }
-            }
-        }
 
-        return results
+            if results.count < limit {
+                for entry in allEntries where results.count < limit {
+                    if entry.pinyin.contains(where: { $0.hasPrefix(normalized) }) {
+                        appendUnique(
+                            CandidateItem(
+                                text: entry.char,
+                                source: .pinyinSingle,
+                                entries: [entry],
+                                consumedInputLength: normalized.count,
+                                score: 10
+                            )
+                        )
+                    }
+                }
+            }
+
+            return results
+        }
+    }
+
+    // MARK: - 方案模式切换（Shift 轮换：拼音 -> 98五笔 -> 英文 -> 拼音）
+
+    @discardableResult
+    public func cycleInputScheme() -> (newScheme: InputScheme, committedRawBuffer: String?) {
+        let raw = buffer.isEmpty ? nil : buffer
+        if !buffer.isEmpty {
+            resetSession()
+        }
+        inputScheme = inputScheme.next
+        return (inputScheme, raw)
+    }
+
+    public func setInputScheme(_ scheme: InputScheme) {
+        if !buffer.isEmpty {
+            resetSession()
+        }
+        inputScheme = scheme
     }
 
     // MARK: - 键盘事件驱动状态机
 
     @discardableResult
     public func handleLetter(_ ch: Character) -> EngineAction {
+        guard inputScheme != .english else { return .ignored }
         let lower = String(ch).lowercased()
         guard lower.count == 1, let scalar = lower.unicodeScalars.first,
               CharacterSet.lowercaseLetters.contains(scalar) else {
