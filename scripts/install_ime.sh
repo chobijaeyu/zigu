@@ -9,10 +9,16 @@ echo "==> Building ZiguIME (release)..."
 cd "$ROOT_DIR"
 swift build -c release --product ZiguIME
 
-BIN_PATH="$(find "$ROOT_DIR/.build" -path "*release*" -name "ZiguIME" -type f -perm +111 | head -n 1)"
-RES_BUNDLE="$(find "$ROOT_DIR/.build" -path "*release*" -name "zigu_ZiguEngine.bundle" -type d | head -n 1)"
+BIN_DIR="$(swift build -c release --show-bin-path 2>/dev/null || true)"
+if [[ -n "$BIN_DIR" && -x "$BIN_DIR/ZiguIME" ]]; then
+  BIN_PATH="$BIN_DIR/ZiguIME"
+  RES_BUNDLE="$BIN_DIR/zigu_ZiguEngine.bundle"
+else
+  BIN_PATH="$(find "$ROOT_DIR/.build" -ipath "*release*" -name "ZiguIME" -type f -perm +111 | head -n 1)"
+  RES_BUNDLE="$(find "$ROOT_DIR/.build" -ipath "*release*" -name "zigu_ZiguEngine.bundle" -type d | head -n 1)"
+fi
 
-if [[ -z "$BIN_PATH" ]]; then
+if [[ -z "${BIN_PATH:-}" || ! -x "$BIN_PATH" ]]; then
   echo "Error: Could not locate built ZiguIME binary." >&2
   exit 1
 fi
@@ -23,7 +29,7 @@ mkdir -p "$INSTALL_DIR/Contents/MacOS" "$INSTALL_DIR/Contents/Resources"
 
 cp "$BIN_PATH" "$INSTALL_DIR/Contents/MacOS/ZiguIME"
 cp "$ROOT_DIR/Sources/ZiguIME/Info.plist" "$INSTALL_DIR/Contents/Info.plist"
-if [[ -n "$RES_BUNDLE" ]]; then
+if [[ -n "${RES_BUNDLE:-}" && -d "$RES_BUNDLE" ]]; then
   cp -R "$RES_BUNDLE" "$INSTALL_DIR/Contents/Resources/"
 fi
 
