@@ -3,12 +3,16 @@ import InputMethodKit
 import ZiguEngine
 
 /// 字骨 macOS 系统级输入法控制器（IMKInputController）。
-/// 将系统键盘事件无缝桥接到 ZiguEngine，并用原生 inline marked text + 无焦点 NSPanel 呈现拆字体验。
+/// 将系统键盘事件无缝桥接到 ZiguEngine，并用原生 inline marked text + 无焦点 NSPanel 呈现拆字与整句练块体验。
 @objc(ZiguInputController)
 final class ZiguInputController: IMKInputController {
     private static let sharedEngine: ZiguEngine = {
-        (try? ZiguEngine.loadBundledDefault())
-            ?? ZiguEngine(dataset: WubiSchemaDataset(schemaName: "98版五笔", version: "empty", entries: []))
+        let store = LearningStore.defaultStore(profile: "ime")
+        return (try? ZiguEngine.loadBundledDefault(learningStore: store))
+            ?? ZiguEngine(
+                dataset: WubiSchemaDataset(schemaName: "98版五笔", version: "empty", entries: []),
+                learningStore: store
+            )
     }()
 
     private lazy var windowController: CandidateWindowController = {
@@ -20,6 +24,7 @@ final class ZiguInputController: IMKInputController {
     }()
 
     private var pendingSoloShift: Bool = false
+    private var hintTimer: Timer?
 
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask.keyDown.rawValue | NSEvent.EventTypeMask.flagsChanged.rawValue)
@@ -28,20 +33,22 @@ final class ZiguInputController: IMKInputController {
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
         pendingSoloShift = false
+        stopHintTimer()
         windowController.hide()
         windowController.hideModeToast()
     }
 
     override func deactivateServer(_ sender: Any!) {
         pendingSoloShift = false
-        Self.sharedEngine.handleEscape()
-        Self.sharedEngine.handleEscape()
+        stopHintTimer()
+        Self.sharedEngine.cancelComposition()
         windowController.hide()
         windowController.hideModeToast()
         super.deactivateServer(sender)
     }
 
     override func commitComposition(_ sender: Any!) {
+        stopHintTimer()
         guard let client = sender as? IMKTextInput else { return }
         if !Self.sharedEngine.buffer.isEmpty {
             let action = Self.sharedEngine.commitSelected()
@@ -68,6 +75,7 @@ final class ZiguInputController: IMKInputController {
                     pendingSoloShift = true
                 } else if activeMods.isEmpty && pendingSoloShift {
                     pendingSoloShift = false
+                    stopHintTimer()
                     let result = engine.cycleInputScheme()
                     if let raw = result.committedRawBuffer, !raw.isEmpty {
                         client.insertText(raw, replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -94,28 +102,30 @@ final class ZiguInputController: IMKInputController {
             return false
         }
 
-        // 任何普通按键按下都取消单按 Shift 判定（保证 Shift+字母大写、Shift+标点绝不误切模式）
         pendingSoloShift = false
 
-        // 英文模式下完全放行所有按键给系统原生处理
         if engine.inputScheme == .english {
             return false
         }
 
-        // 不拦截系统快捷键（Cmd / Ctrl / Option）
         let blockedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
         if !event.modifierFlags.intersection(blockedModifiers).isEmpty {
             return false
         }
 
+        let isChunkPractice: Bool = {
+            if case .chunkPractice = engine.mode { return true }
+            return false
+        }()
+
         switch event.keyCode {
-        case 48: // Tab: 切换原地五笔跟打模式（自动展开拆字卡）
+        case 48: // Tab: 切换整句练块 / 原地五笔跟打
             guard !engine.buffer.isEmpty else { return false }
             let action = engine.togglePracticeMode()
             apply(action: action, client: client)
             return action != .ignored
 
-        case 53: // Esc: 先退出跟打/收起拆字卡，再清空拼音
+        case 53: // Esc: 先退出练块/收起拆字卡，再清空拼音
             guard !engine.buffer.isEmpty else { return false }
             let action = engine.handleEscape()
             apply(action: action, client: client)
@@ -127,32 +137,32 @@ final class ZiguInputController: IMKInputController {
             apply(action: action, client: client)
             return true
 
-        case 123: // Left Arrow: 横排左移选字
-            guard !engine.buffer.isEmpty else { return false }
+        case 123: // Left Arrow: 练块时屏蔽，浏览态左移选字
+            guard !engine.buffer.isEmpty, !isChunkPractice else { return isChunkPractice }
             let action = engine.moveSelection(delta: -1)
             apply(action: action, client: client)
             return true
 
-        case 124: // Right Arrow: 横排右移选字
-            guard !engine.buffer.isEmpty else { return false }
+        case 124: // Right Arrow: 练块时屏蔽，浏览态右移选字
+            guard !engine.buffer.isEmpty, !isChunkPractice else { return isChunkPractice }
             let action = engine.moveSelection(delta: 1)
             apply(action: action, client: client)
             return true
 
-        case 125: // Down Arrow: 展开下方拆字卡
+        case 125: // Down Arrow: 练块中为当前格升一级提示；浏览态展开拆字卡
             guard !engine.buffer.isEmpty else { return false }
-            let action = engine.setCardExpanded(true)
+            let action = isChunkPractice ? engine.requestHintStep() : engine.setCardExpanded(true)
             apply(action: action, client: client)
             return true
 
-        case 126: // Up Arrow: 收起下方拆字卡
+        case 126: // Up Arrow: 退出练块或收起下方拆字卡
             guard !engine.buffer.isEmpty else { return false }
             let action = engine.setCardExpanded(false)
             apply(action: action, client: client)
             return true
 
-        case 44: // '/' or '?': 快捷展开/收起拆字卡
-            guard !engine.buffer.isEmpty else { return false }
+        case 44: // '/' or '?': 练块中屏蔽，浏览态切换拆字卡
+            guard !engine.buffer.isEmpty, !isChunkPractice else { return isChunkPractice }
             let action = engine.toggleCardExpanded()
             apply(action: action, client: client)
             return true
@@ -169,28 +179,28 @@ final class ZiguInputController: IMKInputController {
             apply(action: action, client: client)
             return true
 
-        case 29: // '0': 拆字卡展开时重播拆字动效
-            guard !engine.buffer.isEmpty, engine.isCardExpanded else { return false }
+        case 29: // '0': 仅非练块态拆字卡展开时重播动效
+            guard !engine.buffer.isEmpty, engine.isCardExpanded, !isChunkPractice else { return false }
             engine.replayBreakdownAnimation()
             return true
 
-        case 33: // '[': 词组拆字卡展开时切换到前一个字
-            guard !engine.buffer.isEmpty, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
+        case 33: // '[': 非练块态切前一个字
+            guard !engine.buffer.isEmpty, !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
                 return false
             }
             let action = engine.moveFocusedChar(delta: -1)
             apply(action: action, client: client)
             return true
 
-        case 30: // ']': 词组拆字卡展开时切换到后一个字
-            guard !engine.buffer.isEmpty, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
+        case 30: // ']': 非练块态切后一个字
+            guard !engine.buffer.isEmpty, !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
                 return false
             }
             let action = engine.moveFocusedChar(delta: 1)
             apply(action: action, client: client)
             return true
 
-        case 49, 36: // Space / Return: 上屏当前高亮候选
+        case 49, 36: // Space / Return: 上屏当前高亮候选（练块中途按空格同样完整上屏整句）
             guard !engine.buffer.isEmpty else { return false }
             let action = engine.commitSelected()
             apply(action: action, client: client)
@@ -219,17 +229,19 @@ final class ZiguInputController: IMKInputController {
         }
     }
 
-    // MARK: - Sync marked text & floating panel
+    // MARK: - Sync marked text, floating panel & hint timer
 
     private func apply(action: EngineAction, client: IMKTextInput) {
         let engine = Self.sharedEngine
 
         switch action {
         case .committed(let text, _):
+            stopHintTimer()
             client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
             windowController.hide()
 
         case .partialCommitted(let text):
+            stopHintTimer()
             client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
             let preedit = engine.formattedPreedit
             let marked = NSAttributedString(
@@ -245,6 +257,7 @@ final class ZiguInputController: IMKInputController {
 
         case .updated:
             if engine.buffer.isEmpty {
+                stopHintTimer()
                 client.setMarkedText(
                     "",
                     selectionRange: NSRange(location: 0, length: 0),
@@ -265,11 +278,50 @@ final class ZiguInputController: IMKInputController {
                     replacementRange: NSRange(location: NSNotFound, length: 0)
                 )
                 windowController.update(anchorRect: cursorRect(for: client))
+                syncHintTimer(for: client)
             }
 
         case .ignored:
             break
         }
+    }
+
+    private func syncHintTimer(for client: IMKTextInput) {
+        let engine = Self.sharedEngine
+        guard case .chunkPractice(let session) = engine.mode else {
+            stopHintTimer()
+            return
+        }
+        let targetSessionID = session.sessionID
+        let targetSlot = session.cursor
+        let targetRevision = session.slotRevision
+
+        if hintTimer == nil {
+            let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let eng = Self.sharedEngine
+                guard case .chunkPractice(let current) = eng.mode else {
+                    self.stopHintTimer()
+                    return
+                }
+                let result = eng.tickHintElapsed(
+                    sessionID: current.sessionID,
+                    slotIndex: current.cursor,
+                    revision: current.slotRevision
+                )
+                if result == .updated {
+                    self.windowController.update(anchorRect: self.cursorRect(for: client))
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            hintTimer = timer
+        }
+        _ = (targetSessionID, targetSlot, targetRevision)
+    }
+
+    private func stopHintTimer() {
+        hintTimer?.invalidate()
+        hintTimer = nil
     }
 
     private func cursorRect(for client: IMKTextInput) -> NSRect {

@@ -58,6 +58,16 @@ public enum WubiZone: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    public var directionHint: String {
+        switch self {
+        case .heng: return "左手中排"
+        case .shu:  return "右手中排，最后拐向 M"
+        case .pie:  return "左上排"
+        case .na:   return "右上排"
+        case .zhe:  return "下排向左"
+        }
+    }
+
     public var intuitionHint: String {
         switch self {
         case .heng: return "一(G) · 二土(F) · 三大(D) · 木(S) · 工艹(A)"
@@ -68,12 +78,16 @@ public enum WubiZone: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    public static func zone(for key: String) -> WubiZone {
+    public static func zoneIfValid(for key: String) -> WubiZone? {
         let upper = key.uppercased()
         for zone in Self.allCases where zone.keys.contains(upper) {
             return zone
         }
-        return .heng
+        return nil
+    }
+
+    public static func zone(for key: String) -> WubiZone {
+        zoneIfValid(for: key) ?? .heng
     }
 
     /// 返回该键在所属笔画区中的位号（1...5，从键盘中线向外递增）。
@@ -224,10 +238,11 @@ public enum InputScheme: String, Codable, CaseIterable, Sendable {
     }
 }
 
-/// 当前输入会话模式：日常候选浏览 vs 原地五笔跟打模式。
+/// 当前输入会话模式：日常候选浏览 / 单字原地五笔跟打 / 整句练块模式。
 public enum InputMode: Equatable, Sendable {
     case pinyin
     case wubiPractice(target: CharacterEntry, typed: String, lastMismatch: String?)
+    case chunkPractice(ChunkSession)
 }
 
 /// 候选词来源：原生支持「拼音整句 / 拼音词组 / 拼音单字 / 98五笔直出」混合输入。
@@ -245,48 +260,78 @@ public enum CandidateSource: String, Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// 98 五笔四码词组编码器：
+/// 98 五笔四码词组编码器（与整句练块共享唯一取码计划）：
 /// - 两字词：第 1 字前 2 码 + 第 2 字前 2 码（如 自己 -> TH + NN = thnn）
 /// - 三字词：第 1 字第 1 码 + 第 2 字第 1 码 + 第 3 字前 2 码（如 输入法 -> L + T + IF = ltif）
 /// - 四字及以上词：第 1、2、3 字第 1 码 + 末字第 1 码（如 人工智能 -> W + A + T + C = watc）
 public enum WubiPhraseCodec {
-    public static func encode(entries: [CharacterEntry]) -> (code: String, segments: [String])? {
+    /// 98 五笔 25 个键名字（四连同键，不计入跨字拆根迁移）。
+    private static let keyNameChars: Set<String> = [
+        "王", "土", "大", "木", "工", "目", "日", "口", "田", "山",
+        "禾", "白", "月", "人", "金", "言", "立", "水", "火", "之",
+        "已", "子", "女", "又", "纟"
+    ]
+
+    public static func plan(entries: [CharacterEntry]) -> [PhrasePlanSlot]? {
         guard entries.count >= 2 else { return nil }
 
-        func take(_ code: String, count: Int) -> String? {
-            guard !code.isEmpty else { return nil }
-            if code.count >= count {
-                return String(code.prefix(count)).lowercased()
-            }
-            if count == 2, code.count == 1 {
-                return (code + code).lowercased()
-            }
-            return nil
-        }
-
-        let segs: [String]
+        let pairs: [(charOffset: Int, takeCount: Int)]
         if entries.count == 2 {
-            guard let a = take(entries[0].wubiFull, count: 2),
-                  let b = take(entries[1].wubiFull, count: 2) else { return nil }
-            segs = [a, b]
+            pairs = [(0, 2), (1, 2)]
         } else if entries.count == 3 {
-            guard let a = take(entries[0].wubiFull, count: 1),
-                  let b = take(entries[1].wubiFull, count: 1),
-                  let c = take(entries[2].wubiFull, count: 2) else { return nil }
-            segs = [a, b, c]
+            pairs = [(0, 1), (1, 1), (2, 2)]
         } else {
-            guard let a = take(entries[0].wubiFull, count: 1),
-                  let b = take(entries[1].wubiFull, count: 1),
-                  let c = take(entries[2].wubiFull, count: 1),
-                  let d = take(entries[entries.count - 1].wubiFull, count: 1) else { return nil }
-            segs = [a, b, c, d]
+            pairs = [(0, 1), (1, 1), (2, 1), (entries.count - 1, 1)]
         }
 
-        return (segs.joined(), segs.map { $0.uppercased() })
+        var slots: [PhrasePlanSlot] = []
+        slots.reserveCapacity(4)
+
+        for (charIdx, count) in pairs {
+            let entry = entries[charIdx]
+            let chars = Array(entry.wubiFull.uppercased())
+            guard !chars.isEmpty else { return nil }
+            let isKeyName = keyNameChars.contains(entry.char) && chars.count == 4 && Set(chars).count == 1
+
+            for stepIdx in 0..<count {
+                if stepIdx < chars.count {
+                    let key = String(chars[stepIdx])
+                    let role: StepRole
+                    if isKeyName {
+                        role = .keyName
+                    } else if stepIdx < entry.steps.count && entry.steps[stepIdx].isRecognitionCode {
+                        role = .recognition
+                    } else {
+                        role = .radical
+                    }
+                    slots.append(PhrasePlanSlot(charOffset: charIdx, stepOffset: stepIdx, key: key, role: role))
+                } else if count == 2 && chars.count == 1 {
+                    slots.append(PhrasePlanSlot(charOffset: charIdx, stepOffset: stepIdx, key: String(chars[0]), role: .repeatKey))
+                } else {
+                    return nil
+                }
+            }
+        }
+
+        return slots
+    }
+
+    public static func encode(entries: [CharacterEntry]) -> (code: String, segments: [String])? {
+        guard let slots = plan(entries: entries), slots.count == 4 else { return nil }
+        var grouped: [(Int, String)] = []
+        for slot in slots {
+            if let last = grouped.last, last.0 == slot.charOffset {
+                grouped[grouped.count - 1].1.append(slot.key)
+            } else {
+                grouped.append((slot.charOffset, slot.key))
+            }
+        }
+        let segs = grouped.map(\.1)
+        return (segs.joined().lowercased(), segs)
     }
 }
 
-/// 统一候选条目：既支持单字也支持词组/整句，并携带逐字 98 五笔条目与消耗的输入长度。
+/// 统一候选条目：既支持单字也支持词组/整句，并携带逐字 98 五笔条目、语义切块边界与消耗的输入长度。
 public struct CandidateItem: Equatable, Hashable, Identifiable, Sendable {
     public var id: String { "\(source.rawValue)-\(text)-\(consumedInputLength)" }
     public let text: String
@@ -294,6 +339,7 @@ public struct CandidateItem: Equatable, Hashable, Identifiable, Sendable {
     public let entries: [CharacterEntry]
     public let consumedInputLength: Int
     public let score: Int
+    public let spans: [ChunkSpan]
 
     public var isMultiChar: Bool { entries.count > 1 }
     public var singleEntry: CharacterEntry? { entries.count == 1 ? entries[0] : nil }
@@ -313,13 +359,15 @@ public struct CandidateItem: Equatable, Hashable, Identifiable, Sendable {
         source: CandidateSource,
         entries: [CharacterEntry],
         consumedInputLength: Int,
-        score: Int = 0
+        score: Int = 0,
+        spans: [ChunkSpan] = []
     ) {
         self.text = text
         self.source = source
         self.entries = entries
         self.consumedInputLength = consumedInputLength
         self.score = score
+        self.spans = spans
     }
 }
 

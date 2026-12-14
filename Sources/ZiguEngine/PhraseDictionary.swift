@@ -99,11 +99,22 @@ public final class PhraseDictionary: Sendable {
         return Array(list.prefix(limit))
     }
 
-    /// Viterbi 动态规划整句组词：将多个音节拼成最自然的一整句话（如 `jintiantianqizhenhao -> 今天天气真好`）。
+    /// Viterbi 动态规划整句组词：保留兼容旧接口。
     public func composeSentence(
         tokens: [PinyinSegmenter.SegmentToken],
         topSingleChar: (String) -> (char: String, freq: Int)?
     ) -> (text: String, score: Int)? {
+        guard let detailed = composeDetailed(tokens: tokens, topSingleChar: topSingleChar) else {
+            return nil
+        }
+        return (detailed.text, detailed.score)
+    }
+
+    /// Viterbi 动态规划整句组词（带真实 DP 词块边界 `ChunkSpan`，以汉字 `Character` 偏移计算）。
+    public func composeDetailed(
+        tokens: [PinyinSegmenter.SegmentToken],
+        topSingleChar: (String) -> (char: String, freq: Int)?
+    ) -> (text: String, score: Int, spans: [ChunkSpan])? {
         let n = tokens.count
         guard n >= 2 else { return nil }
 
@@ -113,7 +124,7 @@ public final class PhraseDictionary: Sendable {
 
         let negInf = -1e15
         var dpScore = Array(repeating: negInf, count: n + 1)
-        var dpText = Array(repeating: "", count: n + 1)
+        var back: [(prev: Int, piece: String, isDictionaryWord: Bool)?] = Array(repeating: nil, count: n + 1)
         dpScore[0] = 0.0
 
         for i in 0..<n where dpScore[i] > negInf / 2 {
@@ -125,12 +136,11 @@ public final class PhraseDictionary: Sendable {
                     if !subTokens.allSatisfy(\.isCompleteSyllable) { continue }
                     let key = subTokens.map(\.text).joined(separator: " ")
                     if let best = exactBySyllables[key]?.first {
-                        // 词组比拆成单字享受显著连词奖励，词长越长、词频越高分越高
                         let gain = log(Double(max(10, best.weight))) + Double(span) * 5.2
                         let cand = dpScore[i] + gain
                         if cand > dpScore[i + span] {
                             dpScore[i + span] = cand
-                            dpText[i + span] = dpText[i] + best.word
+                            back[i + span] = (i, best.word, true)
                         }
                     }
                 }
@@ -143,12 +153,34 @@ public final class PhraseDictionary: Sendable {
                 let cand = dpScore[i] + gain
                 if cand > dpScore[i + 1] {
                     dpScore[i + 1] = cand
-                    dpText[i + 1] = dpText[i] + top.char
+                    back[i + 1] = (i, top.char, false)
                 }
             }
         }
 
-        guard dpScore[n] > negInf / 2, !dpText[n].isEmpty else { return nil }
-        return (dpText[n], Int(dpScore[n] * 100))
+        guard dpScore[n] > negInf / 2 else { return nil }
+
+        var pieces: [(piece: String, isDictionaryWord: Bool)] = []
+        var cursor = n
+        while cursor > 0 {
+            guard let step = back[cursor] else { return nil }
+            pieces.append((step.piece, step.isDictionaryWord))
+            cursor = step.prev
+        }
+        pieces.reverse()
+
+        var text = ""
+        var spans: [ChunkSpan] = []
+        var charOffset = 0
+        for (piece, isWord) in pieces {
+            let count = piece.count
+            text += piece
+            if count > 0 {
+                spans.append(ChunkSpan(range: charOffset..<(charOffset + count), isDictionaryWord: isWord))
+                charOffset += count
+            }
+        }
+        guard !text.isEmpty else { return nil }
+        return (text, Int(dpScore[n] * 100), spans)
     }
 }

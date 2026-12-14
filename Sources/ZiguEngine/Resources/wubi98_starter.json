@@ -4,13 +4,30 @@
   "entries": [
     {
       "char": "字",
-      "pinyin": ["zi"],
+      "pinyin": [
+        "zi"
+      ],
       "wubiFull": "pbf",
       "wubiShort": "pb",
       "steps": [
-        { "key": "P", "root": "宀", "isRecognitionCode": false, "note": "宝盖头" },
-        { "key": "B", "root": "子", "isRecognitionCode": false, "note": "子字底" },
-        { "key": "F", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔横" }
+        {
+          "key": "P",
+          "root": "宀",
+          "isRecognitionCode": false,
+          "note": "宝盖头"
+        },
+        {
+          "key": "B",
+          "root": "子",
+          "isRecognitionCode": false,
+          "note": "子字底"
+        },
+        {
+          "key": "F",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "不足 4 码，拆出「宀」「子」后补末笔识别码 F（上下型 + 末笔横）。",
@@ -18,13 +35,30 @@
     },
     {
       "char": "骨",
-      "pinyin": ["gu"],
+      "pinyin": [
+        "gu"
+      ],
       "wubiFull": "mef",
       "wubiShort": "me",
       "steps": [
-        { "key": "M", "root": "冎", "isRecognitionCode": false, "note": "98版骨头码元" },
-        { "key": "E", "root": "月", "isRecognitionCode": false, "note": "月字底" },
-        { "key": "F", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔横" }
+        {
+          "key": "M",
+          "root": "冎",
+          "isRecognitionCode": false,
+          "note": "98版骨头码元"
+        },
+        {
+          "key": "E",
+          "root": "月",
+          "isRecognitionCode": false,
+          "note": "月字底"
+        },
+        {
+          "key": "F",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "98 版将上半部「冎」直接归入 M 键，接「月」再补上下·横识别码 F。",
@@ -32,14 +66,36 @@
     },
     {
       "char": "提",
-      "pinyin": ["ti"],
+      "pinyin": [
+        "ti"
+      ],
       "wubiFull": "rjgh",
       "wubiShort": "rj",
       "steps": [
-        { "key": "R", "root": "扌", "isRecognitionCode": false, "note": "提手旁" },
-        { "key": "J", "root": "日", "isRecognitionCode": false, "note": "右上日" },
-        { "key": "G", "root": "一", "isRecognitionCode": false, "note": "横笔" },
-        { "key": "H", "root": "止", "isRecognitionCode": false, "note": "疋底止" }
+        {
+          "key": "R",
+          "root": "扌",
+          "isRecognitionCode": false,
+          "note": "提手旁"
+        },
+        {
+          "key": "J",
+          "root": "日",
+          "isRecognitionCode": false,
+          "note": "右上日"
+        },
+        {
+          "key": "G",
+          "root": "一",
+          "isRecognitionCode": false,
+          "note": "横笔"
+        },
+        {
+          "key": "H",
+          "root": "止",
+          "isRecognitionCode": false,
+          "note": "疋底止"
+        }
       ],
       "skipped": [],
       "ruleSummary": "正好 4 个码元按笔顺直取，无需识别码。",
@@ -47,13 +103,29 @@
     },
     {
       "char": "笔",
-      "pinyin": ["bi"],
+      "pinyin": [
+        "bi"
+      ],
       "wubiFull": "teb",
-      "wubiShort": "te",
       "steps": [
-        { "key": "T", "root": "竹", "isRecognitionCode": false, "note": "竹字头" },
-        { "key": "E", "root": "毛", "isRecognitionCode": false, "note": "98版毛在 E 键" },
-        { "key": "B", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔折" }
+        {
+          "key": "T",
+          "root": "竹",
+          "isRecognitionCode": false,
+          "note": "竹字头"
+        },
+        {
+          "key": "E",
+          "root": "毛",
+          "isRecognitionCode": false,
+          "note": "98版毛在 E 键"
+        },
+        {
+          "key": "B",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔折"
+        }
       ],
       "skipped": [],
       "ruleSummary": "98 版中「毛」归入 E 键，拆出「竹」「毛」后补上下·折识别码 B。",
@@ -61,14 +133,36 @@
     },
     {
       "char": "忘",
-      "pinyin": ["wang"],
+      "pinyin": [
+        "wang"
+      ],
       "wubiFull": "ynnu",
-      "wubiShort": "yn",
+      "wubiShort": "ynn",
       "steps": [
-        { "key": "Y", "root": "亠", "isRecognitionCode": false, "note": "亡字头点横" },
-        { "key": "N", "root": "乚", "isRecognitionCode": false, "note": "竖折" },
-        { "key": "N", "root": "心", "isRecognitionCode": false, "note": "心字底" },
-        { "key": "U", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔点" }
+        {
+          "key": "Y",
+          "root": "亠",
+          "isRecognitionCode": false,
+          "note": "亡字头点横"
+        },
+        {
+          "key": "N",
+          "root": "乚",
+          "isRecognitionCode": false,
+          "note": "竖折"
+        },
+        {
+          "key": "N",
+          "root": "心",
+          "isRecognitionCode": false,
+          "note": "心字底"
+        },
+        {
+          "key": "U",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔点"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「亡」拆为「亠 + 乚」，接「心」凑 3 码，再补上下·捺区识别码 U。",
@@ -76,14 +170,36 @@
     },
     {
       "char": "写",
-      "pinyin": ["xie"],
+      "pinyin": [
+        "xie"
+      ],
       "wubiFull": "pgng",
-      "wubiShort": "pg",
+      "wubiShort": "pgn",
       "steps": [
-        { "key": "P", "root": "冖", "isRecognitionCode": false, "note": "秃宝盖" },
-        { "key": "G", "root": "一", "isRecognitionCode": false, "note": "横" },
-        { "key": "N", "root": "ㄣ", "isRecognitionCode": false, "note": "竖折折钩" },
-        { "key": "G", "root": "一", "isRecognitionCode": false, "note": "末笔长横" }
+        {
+          "key": "P",
+          "root": "冖",
+          "isRecognitionCode": false,
+          "note": "秃宝盖"
+        },
+        {
+          "key": "G",
+          "root": "一",
+          "isRecognitionCode": false,
+          "note": "横"
+        },
+        {
+          "key": "N",
+          "root": "ㄣ",
+          "isRecognitionCode": false,
+          "note": "竖折折钩"
+        },
+        {
+          "key": "G",
+          "root": "一",
+          "isRecognitionCode": false,
+          "note": "末笔长横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「冖」下接「与」（一、ㄣ、一），正好 4 码直取。",
@@ -91,51 +207,132 @@
     },
     {
       "char": "赢",
-      "pinyin": ["ying"],
+      "pinyin": [
+        "ying"
+      ],
       "wubiFull": "ynky",
       "wubiShort": "ynk",
       "steps": [
-        { "key": "Y", "root": "亠", "isRecognitionCode": false, "note": "亡字头" },
-        { "key": "N", "root": "乚", "isRecognitionCode": false, "note": "亡字折" },
-        { "key": "K", "root": "口", "isRecognitionCode": false, "note": "中间口" },
-        { "key": "Y", "root": "丶", "isRecognitionCode": false, "note": "末笔凡中一点" }
+        {
+          "key": "Y",
+          "root": "亠",
+          "isRecognitionCode": false,
+          "note": "亡字头"
+        },
+        {
+          "key": "N",
+          "root": "乚",
+          "isRecognitionCode": false,
+          "note": "亡字折"
+        },
+        {
+          "key": "K",
+          "root": "口",
+          "isRecognitionCode": false,
+          "note": "中间口"
+        },
+        {
+          "key": "Y",
+          "root": "丶",
+          "isRecognitionCode": false,
+          "note": "末笔凡中一点"
+        }
       ],
       "skipped": [
-        { "glyph": "月", "reason": "超4码跳过" },
-        { "glyph": "贝", "reason": "超4码跳过" },
-        { "glyph": "几", "reason": "超4码跳过" }
+        {
+          "glyph": "月",
+          "reason": "超4码跳过"
+        },
+        {
+          "glyph": "贝",
+          "reason": "超4码跳过"
+        },
+        {
+          "glyph": "几",
+          "reason": "超4码跳过"
+        }
       ],
       "ruleSummary": "经典提笔忘字：口诀「亡口月贝凡」，超过 4 码取前三末一，跳过中间「月、贝、几」。",
       "tag": "高频易忘"
     },
     {
       "char": "尴",
-      "pinyin": ["gan"],
+      "pinyin": [
+        "gan"
+      ],
       "wubiFull": "dnjl",
       "wubiShort": "dnj",
       "steps": [
-        { "key": "D", "root": "大", "isRecognitionCode": false, "note": "尢上横撇" },
-        { "key": "N", "root": "乚", "isRecognitionCode": false, "note": "尢竖弯钩" },
-        { "key": "J", "root": "刂", "isRecognitionCode": false, "note": "监左上两竖" },
-        { "key": "L", "root": "皿", "isRecognitionCode": false, "note": "末码皿字底" }
+        {
+          "key": "D",
+          "root": "大",
+          "isRecognitionCode": false,
+          "note": "尢上横撇"
+        },
+        {
+          "key": "N",
+          "root": "乚",
+          "isRecognitionCode": false,
+          "note": "尢竖弯钩"
+        },
+        {
+          "key": "J",
+          "root": "刂",
+          "isRecognitionCode": false,
+          "note": "监左上两竖"
+        },
+        {
+          "key": "L",
+          "root": "皿",
+          "isRecognitionCode": false,
+          "note": "末码皿字底"
+        }
       ],
       "skipped": [
-        { "glyph": "𠂉", "reason": "超4码跳过" },
-        { "glyph": "丶", "reason": "超4码跳过" }
+        {
+          "glyph": "𠂉",
+          "reason": "超4码跳过"
+        },
+        {
+          "glyph": "丶",
+          "reason": "超4码跳过"
+        }
       ],
       "ruleSummary": "左边是「尢」（非九），右边「监」超过 4 码，取前三末一落到「皿」。",
       "tag": "高频易忘"
     },
     {
       "char": "尬",
-      "pinyin": ["ga"],
+      "pinyin": [
+        "ga"
+      ],
       "wubiFull": "dnwj",
       "wubiShort": "dnw",
       "steps": [
-        { "key": "D", "root": "大", "isRecognitionCode": false, "note": "尢上横撇" },
-        { "key": "N", "root": "乚", "isRecognitionCode": false, "note": "尢竖弯钩" },
-        { "key": "W", "root": "人", "isRecognitionCode": false, "note": "介字头" },
-        { "key": "J", "root": "刂", "isRecognitionCode": false, "note": "介字两竖" }
+        {
+          "key": "D",
+          "root": "大",
+          "isRecognitionCode": false,
+          "note": "尢上横撇"
+        },
+        {
+          "key": "N",
+          "root": "乚",
+          "isRecognitionCode": false,
+          "note": "尢竖弯钩"
+        },
+        {
+          "key": "W",
+          "root": "人",
+          "isRecognitionCode": false,
+          "note": "介字头"
+        },
+        {
+          "key": "J",
+          "root": "刂",
+          "isRecognitionCode": false,
+          "note": "介字两竖"
+        }
       ],
       "skipped": [],
       "ruleSummary": "左「尢」右「介」，正好 4 码：记住偏旁是「尢」就不会写成「九」。",
@@ -143,14 +340,35 @@
     },
     {
       "char": "照",
-      "pinyin": ["zhao"],
+      "pinyin": [
+        "zhao"
+      ],
       "wubiFull": "jvko",
-      "wubiShort": "jvk",
       "steps": [
-        { "key": "J", "root": "日", "isRecognitionCode": false, "note": "左上日" },
-        { "key": "V", "root": "刀", "isRecognitionCode": false, "note": "右上刀" },
-        { "key": "K", "root": "口", "isRecognitionCode": false, "note": "中右口" },
-        { "key": "O", "root": "灬", "isRecognitionCode": false, "note": "四点底" }
+        {
+          "key": "J",
+          "root": "日",
+          "isRecognitionCode": false,
+          "note": "左上日"
+        },
+        {
+          "key": "V",
+          "root": "刀",
+          "isRecognitionCode": false,
+          "note": "右上刀"
+        },
+        {
+          "key": "K",
+          "root": "口",
+          "isRecognitionCode": false,
+          "note": "中右口"
+        },
+        {
+          "key": "O",
+          "root": "灬",
+          "isRecognitionCode": false,
+          "note": "四点底"
+        }
       ],
       "skipped": [],
       "ruleSummary": "结构工整的 4 码字：日 + 刀 + 口 + 灬，按左上到下顺次取码。",
@@ -158,13 +376,29 @@
     },
     {
       "char": "沐",
-      "pinyin": ["mu"],
+      "pinyin": [
+        "mu"
+      ],
       "wubiFull": "isy",
-      "wubiShort": "is",
       "steps": [
-        { "key": "I", "root": "氵", "isRecognitionCode": false, "note": "三点水" },
-        { "key": "S", "root": "木", "isRecognitionCode": false, "note": "右部木" },
-        { "key": "Y", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔捺" }
+        {
+          "key": "I",
+          "root": "氵",
+          "isRecognitionCode": false,
+          "note": "三点水"
+        },
+        {
+          "key": "S",
+          "root": "木",
+          "isRecognitionCode": false,
+          "note": "右部木"
+        },
+        {
+          "key": "Y",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔捺"
+        }
       ],
       "skipped": [],
       "ruleSummary": "教科书级识别码案例：「氵」「木」仅 2 码，末笔是捺且为左右结构，补 Y。",
@@ -172,13 +406,30 @@
     },
     {
       "char": "明",
-      "pinyin": ["ming"],
+      "pinyin": [
+        "ming"
+      ],
       "wubiFull": "jeg",
       "wubiShort": "je",
       "steps": [
-        { "key": "J", "root": "日", "isRecognitionCode": false, "note": "左部日" },
-        { "key": "E", "root": "月", "isRecognitionCode": false, "note": "右部月" },
-        { "key": "G", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔横" }
+        {
+          "key": "J",
+          "root": "日",
+          "isRecognitionCode": false,
+          "note": "左部日"
+        },
+        {
+          "key": "E",
+          "root": "月",
+          "isRecognitionCode": false,
+          "note": "右部月"
+        },
+        {
+          "key": "G",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「日 + 月」仅 2 码，末笔横且为左右结构，补识别码 G。",
@@ -186,13 +437,30 @@
     },
     {
       "char": "好",
-      "pinyin": ["hao"],
+      "pinyin": [
+        "hao"
+      ],
       "wubiFull": "vbg",
       "wubiShort": "vb",
       "steps": [
-        { "key": "V", "root": "女", "isRecognitionCode": false, "note": "女字旁" },
-        { "key": "B", "root": "子", "isRecognitionCode": false, "note": "右部子" },
-        { "key": "G", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔横" }
+        {
+          "key": "V",
+          "root": "女",
+          "isRecognitionCode": false,
+          "note": "女字旁"
+        },
+        {
+          "key": "B",
+          "root": "子",
+          "isRecognitionCode": false,
+          "note": "右部子"
+        },
+        {
+          "key": "G",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「女 + 子」后补左右·横识别码 G，日常打二级简码 vb 即可。",
@@ -200,14 +468,36 @@
     },
     {
       "char": "想",
-      "pinyin": ["xiang"],
+      "pinyin": [
+        "xiang"
+      ],
       "wubiFull": "shnu",
-      "wubiShort": "sh",
+      "wubiShort": "shn",
       "steps": [
-        { "key": "S", "root": "木", "isRecognitionCode": false, "note": "左上木" },
-        { "key": "H", "root": "目", "isRecognitionCode": false, "note": "右上目" },
-        { "key": "N", "root": "心", "isRecognitionCode": false, "note": "心字底" },
-        { "key": "U", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔点" }
+        {
+          "key": "S",
+          "root": "木",
+          "isRecognitionCode": false,
+          "note": "左上木"
+        },
+        {
+          "key": "H",
+          "root": "目",
+          "isRecognitionCode": false,
+          "note": "右上目"
+        },
+        {
+          "key": "N",
+          "root": "心",
+          "isRecognitionCode": false,
+          "note": "心字底"
+        },
+        {
+          "key": "U",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔点"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「相（木+目）」加「心」共 3 码，补上下·捺区识别码 U。",
@@ -215,13 +505,30 @@
     },
     {
       "char": "只",
-      "pinyin": ["zhi"],
+      "pinyin": [
+        "zhi"
+      ],
       "wubiFull": "kwu",
       "wubiShort": "kw",
       "steps": [
-        { "key": "K", "root": "口", "isRecognitionCode": false, "note": "上部口" },
-        { "key": "W", "root": "八", "isRecognitionCode": false, "note": "下部八" },
-        { "key": "U", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔点" }
+        {
+          "key": "K",
+          "root": "口",
+          "isRecognitionCode": false,
+          "note": "上部口"
+        },
+        {
+          "key": "W",
+          "root": "八",
+          "isRecognitionCode": false,
+          "note": "下部八"
+        },
+        {
+          "key": "U",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔点"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「口 + 八」仅 2 码，末笔是点（捺区）且上下结构，补 U。",
@@ -229,14 +536,36 @@
     },
     {
       "char": "学",
-      "pinyin": ["xue"],
+      "pinyin": [
+        "xue"
+      ],
       "wubiFull": "ipbf",
-      "wubiShort": "ip",
+      "wubiShort": "ipb",
       "steps": [
-        { "key": "I", "root": "⺌", "isRecognitionCode": false, "note": "小字头变体" },
-        { "key": "P", "root": "冖", "isRecognitionCode": false, "note": "秃宝盖" },
-        { "key": "B", "root": "子", "isRecognitionCode": false, "note": "下部子" },
-        { "key": "F", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔横" }
+        {
+          "key": "I",
+          "root": "⺌",
+          "isRecognitionCode": false,
+          "note": "小字头变体"
+        },
+        {
+          "key": "P",
+          "root": "冖",
+          "isRecognitionCode": false,
+          "note": "秃宝盖"
+        },
+        {
+          "key": "B",
+          "root": "子",
+          "isRecognitionCode": false,
+          "note": "下部子"
+        },
+        {
+          "key": "F",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「⺌ + 冖 + 子」凑 3 码，补上下·横识别码 F。",
@@ -244,13 +573,29 @@
     },
     {
       "char": "音",
-      "pinyin": ["yin"],
+      "pinyin": [
+        "yin"
+      ],
       "wubiFull": "ujf",
-      "wubiShort": "uj",
       "steps": [
-        { "key": "U", "root": "立", "isRecognitionCode": false, "note": "上部立" },
-        { "key": "J", "root": "日", "isRecognitionCode": false, "note": "下部日" },
-        { "key": "F", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔横" }
+        {
+          "key": "U",
+          "root": "立",
+          "isRecognitionCode": false,
+          "note": "上部立"
+        },
+        {
+          "key": "J",
+          "root": "日",
+          "isRecognitionCode": false,
+          "note": "下部日"
+        },
+        {
+          "key": "F",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「立 + 日」后补上下·横识别码 F，上下两件一目了然。",
@@ -258,13 +603,30 @@
     },
     {
       "char": "打",
-      "pinyin": ["da"],
+      "pinyin": [
+        "da"
+      ],
       "wubiFull": "rsh",
       "wubiShort": "rs",
       "steps": [
-        { "key": "R", "root": "扌", "isRecognitionCode": false, "note": "提手旁" },
-        { "key": "S", "root": "丁", "isRecognitionCode": false, "note": "右部丁" },
-        { "key": "H", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔竖" }
+        {
+          "key": "R",
+          "root": "扌",
+          "isRecognitionCode": false,
+          "note": "提手旁"
+        },
+        {
+          "key": "S",
+          "root": "丁",
+          "isRecognitionCode": false,
+          "note": "右部丁"
+        },
+        {
+          "key": "H",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔竖"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「扌 + 丁」后补左右·竖识别码 H。",
@@ -272,14 +634,36 @@
     },
     {
       "char": "指",
-      "pinyin": ["zhi"],
+      "pinyin": [
+        "zhi"
+      ],
       "wubiFull": "rxjg",
       "wubiShort": "rx",
       "steps": [
-        { "key": "R", "root": "扌", "isRecognitionCode": false, "note": "提手旁" },
-        { "key": "X", "root": "匕", "isRecognitionCode": false, "note": "右上匕" },
-        { "key": "J", "root": "日", "isRecognitionCode": false, "note": "右下日" },
-        { "key": "G", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔横" }
+        {
+          "key": "R",
+          "root": "扌",
+          "isRecognitionCode": false,
+          "note": "提手旁"
+        },
+        {
+          "key": "X",
+          "root": "匕",
+          "isRecognitionCode": false,
+          "note": "右上匕"
+        },
+        {
+          "key": "J",
+          "root": "日",
+          "isRecognitionCode": false,
+          "note": "右下日"
+        },
+        {
+          "key": "G",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「扌 + 匕 + 日」共 3 码，补左右·横识别码 G。",
@@ -287,14 +671,36 @@
     },
     {
       "char": "愿",
-      "pinyin": ["yuan"],
+      "pinyin": [
+        "yuan"
+      ],
       "wubiFull": "drin",
       "wubiShort": "dri",
       "steps": [
-        { "key": "D", "root": "厂", "isRecognitionCode": false, "note": "厂字头" },
-        { "key": "R", "root": "白", "isRecognitionCode": false, "note": "原中白" },
-        { "key": "I", "root": "小", "isRecognitionCode": false, "note": "原下小" },
-        { "key": "N", "root": "心", "isRecognitionCode": false, "note": "心字底" }
+        {
+          "key": "D",
+          "root": "厂",
+          "isRecognitionCode": false,
+          "note": "厂字头"
+        },
+        {
+          "key": "R",
+          "root": "白",
+          "isRecognitionCode": false,
+          "note": "原中白"
+        },
+        {
+          "key": "I",
+          "root": "小",
+          "isRecognitionCode": false,
+          "note": "原下小"
+        },
+        {
+          "key": "N",
+          "root": "心",
+          "isRecognitionCode": false,
+          "note": "心字底"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「原（厂+白+小）」接「心」，刚好 4 码。",
@@ -302,14 +708,36 @@
     },
     {
       "char": "碗",
-      "pinyin": ["wan"],
+      "pinyin": [
+        "wan"
+      ],
       "wubiFull": "dpqb",
       "wubiShort": "dpq",
       "steps": [
-        { "key": "D", "root": "石", "isRecognitionCode": false, "note": "石字旁" },
-        { "key": "P", "root": "宀", "isRecognitionCode": false, "note": "宝盖头" },
-        { "key": "Q", "root": "夕", "isRecognitionCode": false, "note": "左下夕" },
-        { "key": "B", "root": "卩", "isRecognitionCode": false, "note": "右部单耳旁" }
+        {
+          "key": "D",
+          "root": "石",
+          "isRecognitionCode": false,
+          "note": "石字旁"
+        },
+        {
+          "key": "P",
+          "root": "宀",
+          "isRecognitionCode": false,
+          "note": "宝盖头"
+        },
+        {
+          "key": "Q",
+          "root": "夕",
+          "isRecognitionCode": false,
+          "note": "左下夕"
+        },
+        {
+          "key": "B",
+          "root": "卩",
+          "isRecognitionCode": false,
+          "note": "右部单耳旁"
+        }
       ],
       "skipped": [],
       "ruleSummary": "石 + 宀 + 夕 + 卩，4 码把右边「宛」的易混结构拆得明明白白。",
@@ -317,14 +745,36 @@
     },
     {
       "char": "赠",
-      "pinyin": ["zeng"],
+      "pinyin": [
+        "zeng"
+      ],
       "wubiFull": "mulj",
       "wubiShort": "mu",
       "steps": [
-        { "key": "M", "root": "贝", "isRecognitionCode": false, "note": "贝字旁" },
-        { "key": "U", "root": "丷", "isRecognitionCode": false, "note": "曾字头" },
-        { "key": "L", "root": "田", "isRecognitionCode": false, "note": "曾中田" },
-        { "key": "J", "root": "日", "isRecognitionCode": false, "note": "曾底日" }
+        {
+          "key": "M",
+          "root": "贝",
+          "isRecognitionCode": false,
+          "note": "贝字旁"
+        },
+        {
+          "key": "U",
+          "root": "丷",
+          "isRecognitionCode": false,
+          "note": "曾字头"
+        },
+        {
+          "key": "L",
+          "root": "田",
+          "isRecognitionCode": false,
+          "note": "曾中田"
+        },
+        {
+          "key": "J",
+          "root": "日",
+          "isRecognitionCode": false,
+          "note": "曾底日"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「贝」加「曾（丷+田+日）」，正好 4 码。",
@@ -332,13 +782,30 @@
     },
     {
       "char": "败",
-      "pinyin": ["bai"],
+      "pinyin": [
+        "bai"
+      ],
       "wubiFull": "mty",
       "wubiShort": "mt",
       "steps": [
-        { "key": "M", "root": "贝", "isRecognitionCode": false, "note": "贝字旁" },
-        { "key": "T", "root": "攵", "isRecognitionCode": false, "note": "反文旁" },
-        { "key": "Y", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔捺" }
+        {
+          "key": "M",
+          "root": "贝",
+          "isRecognitionCode": false,
+          "note": "贝字旁"
+        },
+        {
+          "key": "T",
+          "root": "攵",
+          "isRecognitionCode": false,
+          "note": "反文旁"
+        },
+        {
+          "key": "Y",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔捺"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「贝 + 攵」仅 2 码，反文旁末笔为捺、左右结构，补 Y。",
@@ -346,13 +813,30 @@
     },
     {
       "char": "见",
-      "pinyin": ["jian"],
+      "pinyin": [
+        "jian"
+      ],
       "wubiFull": "mqb",
       "wubiShort": "mq",
       "steps": [
-        { "key": "M", "root": "冂", "isRecognitionCode": false, "note": "下框" },
-        { "key": "Q", "root": "儿", "isRecognitionCode": false, "note": "儿字底" },
-        { "key": "B", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔折" }
+        {
+          "key": "M",
+          "root": "冂",
+          "isRecognitionCode": false,
+          "note": "下框"
+        },
+        {
+          "key": "Q",
+          "root": "儿",
+          "isRecognitionCode": false,
+          "note": "儿字底"
+        },
+        {
+          "key": "B",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔折"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「冂 + 儿」2 码，末笔竖弯钩属折区，补上下·折识别码 B。",
@@ -360,13 +844,30 @@
     },
     {
       "char": "内",
-      "pinyin": ["nei"],
+      "pinyin": [
+        "nei"
+      ],
       "wubiFull": "mwi",
       "wubiShort": "mw",
       "steps": [
-        { "key": "M", "root": "冂", "isRecognitionCode": false, "note": "外框" },
-        { "key": "W", "root": "人", "isRecognitionCode": false, "note": "内部人" },
-        { "key": "I", "root": "识别码", "isRecognitionCode": true, "note": "杂合结构 · 末笔点" }
+        {
+          "key": "M",
+          "root": "冂",
+          "isRecognitionCode": false,
+          "note": "外框"
+        },
+        {
+          "key": "W",
+          "root": "人",
+          "isRecognitionCode": false,
+          "note": "内部人"
+        },
+        {
+          "key": "I",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "杂合结构 · 末笔点"
+        }
       ],
       "skipped": [],
       "ruleSummary": "半包围属于「杂合型」，末笔点归捺区，所以补杂合·捺识别码 I。",
@@ -374,13 +875,30 @@
     },
     {
       "char": "时",
-      "pinyin": ["shi"],
+      "pinyin": [
+        "shi"
+      ],
       "wubiFull": "jfy",
       "wubiShort": "jf",
       "steps": [
-        { "key": "J", "root": "日", "isRecognitionCode": false, "note": "日字旁" },
-        { "key": "F", "root": "寸", "isRecognitionCode": false, "note": "右部寸" },
-        { "key": "Y", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔点" }
+        {
+          "key": "J",
+          "root": "日",
+          "isRecognitionCode": false,
+          "note": "日字旁"
+        },
+        {
+          "key": "F",
+          "root": "寸",
+          "isRecognitionCode": false,
+          "note": "右部寸"
+        },
+        {
+          "key": "Y",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔点"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「日 + 寸」2 码，末笔点归捺区、左右结构，补 Y。",
@@ -388,13 +906,30 @@
     },
     {
       "char": "间",
-      "pinyin": ["jian"],
+      "pinyin": [
+        "jian"
+      ],
       "wubiFull": "ujd",
       "wubiShort": "uj",
       "steps": [
-        { "key": "U", "root": "门", "isRecognitionCode": false, "note": "门字框" },
-        { "key": "J", "root": "日", "isRecognitionCode": false, "note": "内部日" },
-        { "key": "D", "root": "识别码", "isRecognitionCode": true, "note": "杂合结构 · 末笔横" }
+        {
+          "key": "U",
+          "root": "门",
+          "isRecognitionCode": false,
+          "note": "门字框"
+        },
+        {
+          "key": "J",
+          "root": "日",
+          "isRecognitionCode": false,
+          "note": "内部日"
+        },
+        {
+          "key": "D",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "杂合结构 · 末笔横"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「门」包「日」属杂合结构，末笔横，补杂合·横识别码 D。",
@@ -402,14 +937,36 @@
     },
     {
       "char": "说",
-      "pinyin": ["shuo"],
+      "pinyin": [
+        "shuo"
+      ],
       "wubiFull": "yukq",
-      "wubiShort": "yu",
+      "wubiShort": "yuk",
       "steps": [
-        { "key": "Y", "root": "讠", "isRecognitionCode": false, "note": "言字旁" },
-        { "key": "U", "root": "丷", "isRecognitionCode": false, "note": "兑字头" },
-        { "key": "K", "root": "口", "isRecognitionCode": false, "note": "兑中口" },
-        { "key": "Q", "root": "儿", "isRecognitionCode": false, "note": "兑底儿" }
+        {
+          "key": "Y",
+          "root": "讠",
+          "isRecognitionCode": false,
+          "note": "言字旁"
+        },
+        {
+          "key": "U",
+          "root": "丷",
+          "isRecognitionCode": false,
+          "note": "兑字头"
+        },
+        {
+          "key": "K",
+          "root": "口",
+          "isRecognitionCode": false,
+          "note": "兑中口"
+        },
+        {
+          "key": "Q",
+          "root": "儿",
+          "isRecognitionCode": false,
+          "note": "兑底儿"
+        }
       ],
       "skipped": [],
       "ruleSummary": "讠 + 丷 + 口 + 儿，按从左到右、从上到下正好 4 码。",
@@ -417,31 +974,78 @@
     },
     {
       "char": "读",
-      "pinyin": ["du"],
+      "pinyin": [
+        "du"
+      ],
       "wubiFull": "yfnd",
-      "wubiShort": "yf",
+      "wubiShort": "yfn",
       "steps": [
-        { "key": "Y", "root": "讠", "isRecognitionCode": false, "note": "言字旁" },
-        { "key": "F", "root": "十", "isRecognitionCode": false, "note": "卖字头" },
-        { "key": "N", "root": "乛", "isRecognitionCode": false, "note": "横钩" },
-        { "key": "D", "root": "大", "isRecognitionCode": false, "note": "末码大" }
+        {
+          "key": "Y",
+          "root": "讠",
+          "isRecognitionCode": false,
+          "note": "言字旁"
+        },
+        {
+          "key": "F",
+          "root": "十",
+          "isRecognitionCode": false,
+          "note": "卖字头"
+        },
+        {
+          "key": "N",
+          "root": "乛",
+          "isRecognitionCode": false,
+          "note": "横钩"
+        },
+        {
+          "key": "D",
+          "root": "大",
+          "isRecognitionCode": false,
+          "note": "末码大"
+        }
       ],
       "skipped": [
-        { "glyph": "丶丶", "reason": "超4码跳过" }
+        {
+          "glyph": "丶丶",
+          "reason": "超4码跳过"
+        }
       ],
       "ruleSummary": "「卖」里头是「十 + 乛 + 丶丶 + 大」，超 4 码取前三末一，跳过中间两点。",
       "tag": "常用"
     },
     {
       "char": "会",
-      "pinyin": ["hui"],
+      "pinyin": [
+        "hui"
+      ],
       "wubiFull": "wfcu",
-      "wubiShort": "wf",
+      "wubiShort": "wfc",
       "steps": [
-        { "key": "W", "root": "人", "isRecognitionCode": false, "note": "人字头" },
-        { "key": "F", "root": "二", "isRecognitionCode": false, "note": "云上二" },
-        { "key": "C", "root": "厶", "isRecognitionCode": false, "note": "云下私字底" },
-        { "key": "U", "root": "识别码", "isRecognitionCode": true, "note": "上下结构 · 末笔点" }
+        {
+          "key": "W",
+          "root": "人",
+          "isRecognitionCode": false,
+          "note": "人字头"
+        },
+        {
+          "key": "F",
+          "root": "二",
+          "isRecognitionCode": false,
+          "note": "云上二"
+        },
+        {
+          "key": "C",
+          "root": "厶",
+          "isRecognitionCode": false,
+          "note": "云下私字底"
+        },
+        {
+          "key": "U",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "上下结构 · 末笔点"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「人 + 二 + 厶」凑 3 码，补上下·捺区识别码 U。",
@@ -449,14 +1053,36 @@
     },
     {
       "char": "新",
-      "pinyin": ["xin"],
+      "pinyin": [
+        "xin"
+      ],
       "wubiFull": "usrh",
-      "wubiShort": "us",
+      "wubiShort": "usr",
       "steps": [
-        { "key": "U", "root": "立", "isRecognitionCode": false, "note": "左上立" },
-        { "key": "S", "root": "木", "isRecognitionCode": false, "note": "左下木" },
-        { "key": "R", "root": "斤", "isRecognitionCode": false, "note": "右部斤" },
-        { "key": "H", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔竖" }
+        {
+          "key": "U",
+          "root": "立",
+          "isRecognitionCode": false,
+          "note": "左上立"
+        },
+        {
+          "key": "S",
+          "root": "木",
+          "isRecognitionCode": false,
+          "note": "左下木"
+        },
+        {
+          "key": "R",
+          "root": "斤",
+          "isRecognitionCode": false,
+          "note": "右部斤"
+        },
+        {
+          "key": "H",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔竖"
+        }
       ],
       "skipped": [],
       "ruleSummary": "左「亲（立+木）」右「斤」共 3 码，补左右·竖识别码 H。",
@@ -464,13 +1090,30 @@
     },
     {
       "char": "林",
-      "pinyin": ["lin"],
+      "pinyin": [
+        "lin"
+      ],
       "wubiFull": "ssy",
       "wubiShort": "ss",
       "steps": [
-        { "key": "S", "root": "木", "isRecognitionCode": false, "note": "左木" },
-        { "key": "S", "root": "木", "isRecognitionCode": false, "note": "右木" },
-        { "key": "Y", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔捺" }
+        {
+          "key": "S",
+          "root": "木",
+          "isRecognitionCode": false,
+          "note": "左木"
+        },
+        {
+          "key": "S",
+          "root": "木",
+          "isRecognitionCode": false,
+          "note": "右木"
+        },
+        {
+          "key": "Y",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔捺"
+        }
       ],
       "skipped": [],
       "ruleSummary": "双木并排 2 码，补左右·捺识别码 Y。",
@@ -478,13 +1121,30 @@
     },
     {
       "char": "休",
-      "pinyin": ["xiu"],
+      "pinyin": [
+        "xiu"
+      ],
       "wubiFull": "wsy",
       "wubiShort": "ws",
       "steps": [
-        { "key": "W", "root": "亻", "isRecognitionCode": false, "note": "单人旁" },
-        { "key": "S", "root": "木", "isRecognitionCode": false, "note": "右木" },
-        { "key": "Y", "root": "识别码", "isRecognitionCode": true, "note": "左右结构 · 末笔捺" }
+        {
+          "key": "W",
+          "root": "亻",
+          "isRecognitionCode": false,
+          "note": "单人旁"
+        },
+        {
+          "key": "S",
+          "root": "木",
+          "isRecognitionCode": false,
+          "note": "右木"
+        },
+        {
+          "key": "Y",
+          "root": "识别码",
+          "isRecognitionCode": true,
+          "note": "左右结构 · 末笔捺"
+        }
       ],
       "skipped": [],
       "ruleSummary": "「亻 + 木」2 码，末笔捺、左右结构，补 Y。",
