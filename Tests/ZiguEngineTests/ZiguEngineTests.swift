@@ -85,3 +85,24 @@ func wubiZoneMappingAndPositionLabels() {
     #expect(WubiKeyStep(key: "O", root: "灬").zonePositionLabel == "捺4")
     #expect(WubiKeyStep(key: "V", root: "刀").zonePositionLabel == "折3")
 }
+
+@Test("Make Me a Hanzi 矢量笔画演示库加载正确且笔画索引不越界")
+func bundledStrokeDemoDataIsValid() {
+    let store = StrokeDataStore.loadBundledDemo()
+    #expect(store.count == 5)
+
+    for char in ["字", "照", "沐", "赢", "骨"] {
+        guard let data = store[char] else {
+            Issue.record("Missing stroke data for \(char)")
+            continue
+        }
+        #expect(!data.strokes.isEmpty)
+        for group in data.stepStrokeGroups + data.skippedStrokeGroups {
+            for idx in group.indices {
+                #expect(idx >= 0 && idx < data.strokes.count)
+            }
+        }
+    }
+
+    #expect(store["赢"]?.skippedStrokeGroups.count == 3)
+}
