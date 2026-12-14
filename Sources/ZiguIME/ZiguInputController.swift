@@ -1,0 +1,182 @@
+import AppKit
+import InputMethodKit
+import ZiguEngine
+
+/// 字骨 macOS 系统级输入法控制器（IMKInputController）。
+/// 将系统键盘事件无缝桥接到 ZiguEngine，并用原生 inline marked text + 无焦点 NSPanel 呈现拆字体验。
+@objc(ZiguInputController)
+final class ZiguInputController: IMKInputController {
+    private static let sharedEngine: ZiguEngine = {
+        (try? ZiguEngine.loadBundledDefault())
+            ?? ZiguEngine(dataset: WubiSchemaDataset(schemaName: "98版五笔", version: "empty", entries: []))
+    }()
+
+    private lazy var windowController: CandidateWindowController = {
+        CandidateWindowController(engine: Self.sharedEngine) { [weak self] index in
+            guard let self, let client = self.client() else { return }
+            let action = Self.sharedEngine.commitCandidate(at: index)
+            self.apply(action: action, client: client)
+        }
+    }()
+
+    override func activateServer(_ sender: Any!) {
+        super.activateServer(sender)
+        windowController.hide()
+    }
+
+    override func deactivateServer(_ sender: Any!) {
+        Self.sharedEngine.handleEscape()
+        Self.sharedEngine.handleEscape()
+        windowController.hide()
+        super.deactivateServer(sender)
+    }
+
+    override func commitComposition(_ sender: Any!) {
+        guard let client = sender as? IMKTextInput else { return }
+        if !Self.sharedEngine.buffer.isEmpty {
+            let action = Self.sharedEngine.commitSelected()
+            apply(action: action, client: client)
+        } else {
+            windowController.hide()
+        }
+    }
+
+    override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        guard let event, event.type == .keyDown, let client = sender as? IMKTextInput else {
+            return false
+        }
+
+        // 不拦截系统快捷键（Cmd / Ctrl / Option）
+        let blockedModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
+        if !event.modifierFlags.intersection(blockedModifiers).isEmpty {
+            return false
+        }
+
+        let engine = Self.sharedEngine
+
+        switch event.keyCode {
+        case 48: // Tab: 切换原地五笔跟打模式（自动展开拆字卡）
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.togglePracticeMode()
+            apply(action: action, client: client)
+            return action != .ignored
+
+        case 53: // Esc: 先退出跟打/收起拆字卡，再清空拼音
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.handleEscape()
+            apply(action: action, client: client)
+            return true
+
+        case 51: // Backspace
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.handleBackspace()
+            apply(action: action, client: client)
+            return true
+
+        case 123: // Left Arrow: 横排左移选字
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.moveSelection(delta: -1)
+            apply(action: action, client: client)
+            return true
+
+        case 124: // Right Arrow: 横排右移选字
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.moveSelection(delta: 1)
+            apply(action: action, client: client)
+            return true
+
+        case 125: // Down Arrow: 展开下方拆字卡
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.setCardExpanded(true)
+            apply(action: action, client: client)
+            return true
+
+        case 126: // Up Arrow: 收起下方拆字卡
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.setCardExpanded(false)
+            apply(action: action, client: client)
+            return true
+
+        case 44: // '/' or '?': 快捷展开/收起拆字卡
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.toggleCardExpanded()
+            apply(action: action, client: client)
+            return true
+
+        case 49, 36: // Space / Return: 上屏当前高亮候选
+            guard !engine.buffer.isEmpty else { return false }
+            let action = engine.commitSelected()
+            apply(action: action, client: client)
+            return true
+
+        default:
+            guard let chars = event.charactersIgnoringModifiers, chars.count == 1, let ch = chars.first else {
+                return false
+            }
+
+            if ch.isASCII && ch.isLetter {
+                let action = engine.handleLetter(ch)
+                apply(action: action, client: client)
+                return true
+            }
+
+            if let digit = Int(String(ch)), digit >= 1, digit <= 7, !engine.candidates.isEmpty {
+                if case .pinyin = engine.mode {
+                    let action = engine.commitCandidate(at: digit - 1)
+                    apply(action: action, client: client)
+                    return true
+                }
+            }
+
+            return false
+        }
+    }
+
+    // MARK: - Sync marked text & floating panel
+
+    private func apply(action: EngineAction, client: IMKTextInput) {
+        let engine = Self.sharedEngine
+
+        switch action {
+        case .committed(let text, _):
+            client.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            windowController.hide()
+
+        case .updated:
+            if engine.buffer.isEmpty {
+                client.setMarkedText(
+                    "",
+                    selectionRange: NSRange(location: 0, length: 0),
+                    replacementRange: NSRange(location: NSNotFound, length: 0)
+                )
+                windowController.hide()
+            } else {
+                let marked = NSAttributedString(
+                    string: engine.buffer,
+                    attributes: [
+                        .underlineStyle: NSUnderlineStyle.single.rawValue
+                    ]
+                )
+                client.setMarkedText(
+                    marked,
+                    selectionRange: NSRange(location: engine.buffer.count, length: 0),
+                    replacementRange: NSRange(location: NSNotFound, length: 0)
+                )
+                windowController.update(anchorRect: cursorRect(for: client))
+            }
+
+        case .ignored:
+            break
+        }
+    }
+
+    private func cursorRect(for client: IMKTextInput) -> NSRect {
+        var lineRect = NSRect.zero
+        client.attributes(forCharacterIndex: 0, lineHeightRectangle: &lineRect)
+        if lineRect == .zero {
+            let mouse = NSEvent.mouseLocation
+            return NSRect(x: mouse.x, y: mouse.y, width: 2, height: 18)
+        }
+        return lineRect
+    }
+}
