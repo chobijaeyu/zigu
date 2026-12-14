@@ -110,7 +110,7 @@ func bundledStrokeDemoDataIsValid() {
 @Test("全量 TSV 词典合并加载且保留精选拆字说明优先")
 func fullTSVDictionaryLoadsAndPreservesCuratedEntries() throws {
     let engine = try ZiguEngine.loadBundledDefault()
-    #expect(engine.allEntries.count >= 100)
+    #expect(engine.allEntries.count >= 20_000)
 
     let zhong = engine.lookup(query: "zhong").first
     #expect(zhong?.char == "中")
@@ -127,6 +127,10 @@ func fullTSVDictionaryLoadsAndPreservesCuratedEntries() throws {
     let jiu = engine.lookup(query: "jiu").first(where: { $0.char == "旧" })
     #expect(jiu?.wubiFull == "hjg")
     #expect(jiu?.wubiShort == "hj")
+
+    let jiu2 = engine.lookup(query: "jiu").first(where: { $0.char == "就" })
+    #expect(jiu2?.wubiFull == "yidy")
+    #expect(jiu2?.wubiShort == "yi")
 }
 
 @Test("拆字卡展开、切字与手动重播均自然触发内联拆字动效时间戳")
