@@ -8,15 +8,18 @@ public struct CandidatePanelView: View {
     @ObservedObject public var engine: ZiguEngine
     public var onSelectCandidate: (Int) -> Void
     public var onOpenMap: (() -> Void)?
+    public var onPanelSizeChange: (() -> Void)?
 
     public init(
         engine: ZiguEngine,
         onSelectCandidate: @escaping (Int) -> Void = { _ in },
-        onOpenMap: (() -> Void)? = nil
+        onOpenMap: (() -> Void)? = nil,
+        onPanelSizeChange: (() -> Void)? = nil
     ) {
         self.engine = engine
         self.onSelectCandidate = onSelectCandidate
         self.onOpenMap = onOpenMap
+        self.onPanelSizeChange = onPanelSizeChange
     }
 
     private var isSinglePracticeMode: Bool {
@@ -76,6 +79,7 @@ public struct CandidatePanelView: View {
                     onStartPractice: (engine.selectedCandidateItem?.isMultiChar != true || isChunkPracticeAvailable)
                         ? { _ = engine.togglePracticeMode() }
                         : nil,
+                    onLayoutChange: onPanelSizeChange,
                     practiceButtonTitle: isChunkPracticeAvailable ? "跟打词块" : "跟打此字"
                 )
             }

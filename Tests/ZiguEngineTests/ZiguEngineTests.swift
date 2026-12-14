@@ -692,3 +692,26 @@ func unifiedPanelAlwaysCollapsedAndTabNeverHijacksIntoPractice() throws {
     #expect(engine.mode == .pinyin)
     #expect(engine.isCardExpanded == false)
 }
+
+@Test("单列拆字卡支撑契约：QWERTY 空间键序、去重同键家族、识别码结构说明与「她」字根修正")
+func singleColumnBreakdownHelpersAndTaRootFix() throws {
+    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .heng) == ["A", "S", "D", "F", "G"])
+    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .shu) == ["H", "J", "K", "L", "M"])
+    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .pie) == ["Q", "W", "E", "R", "T"])
+    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .na) == ["Y", "U", "I", "O", "P"])
+    #expect(WubiKeyGuide98.qwertySpatialKeys(for: .zhe) == ["X", "C", "V", "B", "N"])
+
+    #expect(WubiKeyGuide98.otherFamilyGlyphs(for: "D", excluding: "大") == "三 石 古 厂")
+    #expect(WubiKeyGuide98.otherFamilyGlyphs(for: "J", excluding: "日") == "早 虫 刂")
+
+    #expect(WubiKeyGuide98.recognitionSummary(for: "G") == "左右·末横")
+    #expect(WubiKeyGuide98.recognitionSummary(for: "I") == "杂合·末捺")
+    #expect(WubiKeyGuide98.recognitionSummary(for: "Y") == "左右·末捺")
+    #expect(WubiKeyGuide98.recognitionSummary(for: "U") == "上下·末捺")
+
+    let engine = try ZiguEngine.loadBundledDefault()
+    let ta = engine.entry(for: "她")
+    #expect(ta?.wubiFull == "vbn")
+    #expect(ta?.steps.count == 3)
+    #expect(ta?.steps[1].root == "也")
+}

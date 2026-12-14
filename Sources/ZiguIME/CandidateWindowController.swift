@@ -59,6 +59,10 @@ final class CandidateWindowController {
         self.hostingView = hostingView
         self.toastPanel = toastPanel
 
+        self.hostingView.rootView.onPanelSizeChange = { [weak self] in
+            self?.scheduleResizeIfVisible()
+        }
+
         // 监听所有来自鼠标点击或状态切换引起的面板尺寸变化（如点击「查字」「收起」「跟打」「切字」「翻页」）
         engine.objectWillChange
             .receive(on: RunLoop.main)
