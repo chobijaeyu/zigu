@@ -106,3 +106,21 @@ func bundledStrokeDemoDataIsValid() {
 
     #expect(store["赢"]?.skippedStrokeGroups.count == 3)
 }
+
+@Test("全量 TSV 词典合并加载且保留精选拆字说明优先")
+func fullTSVDictionaryLoadsAndPreservesCuratedEntries() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+    #expect(engine.allEntries.count >= 100)
+
+    let zhong = engine.lookup(query: "zhong").first
+    #expect(zhong?.char == "中")
+    #expect(zhong?.wubiFull == "khk")
+
+    let guo = engine.lookup(query: "guo").first
+    #expect(guo?.char == "国")
+    #expect(guo?.wubiFull == "lgyi")
+
+    let ying = engine.lookup(query: "ying").first
+    #expect(ying?.char == "赢")
+    #expect(ying?.skipped.map(\.glyph) == ["月", "贝", "几"])
+}

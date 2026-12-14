@@ -1,0 +1,86 @@
+# 字骨 98 版五笔全量 TSV 词典（起步内置常用高频字；运行 scripts/build_full_dict.py 可一键扩充至 6,000+ 全量常用字）
+# 格式：char<TAB>pinyins(逗号分隔)<TAB>wubi98Full<TAB>wubi98Short<TAB>roots(空格分隔，识别码记作 识)
+的	de,di	rqyy	r	白 勹 丶 识
+我	wo	trnt	q	丿 扌 乙 丿
+是	shi	jghu	j	日 一 止 识
+在	zai	dhfd	d	𠂇 丨 土 识
+有	you	def	e	𠂇 月 识
+人	ren	wwww	w	人 人 人 人
+这	zhe	ypi	p	文 辶 识
+中	zhong	khk	k	口 丨 识
+大	da	dddd	d	大 大 大 大
+为	wei	ylyi	o	丶 撇 折 丶
+上	shang	hhgg	h	丨 一 一 一
+个	ge	whj	w	人 丨 识
+国	guo	lgyi	l	囗 王 丶 识
+和	he	tkg	t	禾 口 识
+了	le,liao	bnh	b	了 乙 识
+不	bu	gii	i	一 丨 丶
+以	yi	nywy	c	乚 丶 人 丶
+地	de,di	fbn	f	土 也 识
+一	yi	ggll	g	一 一 丨 丨
+同	tong	mgkd	m	冂 一 口 识
+民	min	nav	n	乛 一 乚
+工	gong	aaaa	a	工 工 工 工
+要	yao	svf	s	西 女 识
+出	chu	bmk	b	凵 山 识
+来	lai	goi	g	一 丷 木
+去	qu	fcu	f	土 厶 识
+能	neng	cexx	c	厶 月 匕 匕
+做	zuo	wdty	wd	亻 古 攵 识
+用	yong	etnh	e	月 丨 乙 识
+天	tian	gdi	g	一 大 识
+今	jin	wyn	wy	人 丶 乛
+年	nian	rhfk	rh	丿 一 干 丨
+月	yue	eeee	e	月 月 月 月
+日	ri	jjjj	j	日 日 日 日
+水	shui	iiii	i	水 水 水 水
+火	huo	oooo	o	火 火 火 火
+木	mu	ssss	s	木 木 木 木
+土	tu	ffff	f	土 土 土 土
+金	jin	qqqq	q	金 金 金 金
+山	shan	mmmm	m	山 山 山 山
+石	shi	dgtg	d	厂 口 识
+田	tian	llll	l	田 田 田 田
+口	kou	kkkk	k	口 口 口 口
+目	mu	hhhh	h	目 目 目 目
+心	xin	nyny	n	丶 乙 丶 丶
+手	shou	rtgh	rt	丿 一 一 亅
+看	kan	rhf	rh	丿 二 目
+听	ting	krh	kr	口 斤 识
+开	kai	gak	ga	一 廾 识
+关	guan	udu	ud	丷 大 识
+多	duo	qqu	qq	夕 夕 识
+少	shao	itr	it	小 丿 识
+高	gao	ymkf	ym	亠 口 冂 口
+小	xiao	ihty	i	小 丨 丶 丶
+老	lao	ftxb	ft	土 丿 匕 识
+长	chang,zhang	tayi	ta	丿 一 乚 丶
+文	wen	yygy	yy	亠 乂 识
+话	hua	ytdg	yt	讠 千 口 识
+语	yu	ygkg	yg	讠 五 口 识
+书	shu	nnhy	nn	乛 乛 丨 丶
+本	ben	sgd	sg	木 一 识
+机	ji	sw	sw	木 几
+电	dian	jnv	jn	日 乚 识
+脑	nao	eybh	ey	月 亠 凶 识
+网	wang	mqqy	mq	冂 乂 乂 识
+码	ma	dcg	dc	石 马 识
+键	jian	qvf	qv	钅 彐 廴
+盘	pan	teml	te	舟 几 皿 识
+飞	fei	nui	nu	乙 冫 识
+快	kuai	nnwy	nn	忄 夬 识
+慢	man	njlc	nj	忄 日 四 又
+记	ji	ynn	yn	讠 己 识
+住	zhu	wygg	wy	亻 主 识
+真	zhen	fhwu	fh	十 目 八 识
+正	zheng	ghd	gh	一 止 识
+常	chang	ipkh	ip	⺌ 冖 口 巾
+用	yong	etnh	e	月 丨 乙 识
+词	ci	yngk	yn	讠 𠃌 一 口
+库	ku	ylk	yl	广 车 识
+系	xi,ji	txiu	tx	丿 幺 小 识
+统	tong	xycq	xy	纟 亠 厶 儿
+输	shu	lwgj	lw	车 人 一 刂
+入	ru	tyi	ty	丿 捺 识
+法	fa	ifcy	if	氵 土 厶 识
