@@ -228,7 +228,7 @@ public struct MasteryRecord: Codable, Equatable, Sendable {
     }
 }
 
-/// 输入法顶层方案模式：通过单按 Shift 依次轮换（拼音 -> 98五笔 -> 英文 -> 拼音）。
+/// 输入法顶层方案模式：单按 Shift 在「中（五笔拼音混输）↔ 英」之间两态切换。
 public enum InputScheme: String, Codable, CaseIterable, Sendable {
     case pinyin
     case wubi
@@ -236,7 +236,7 @@ public enum InputScheme: String, Codable, CaseIterable, Sendable {
 
     public var shortLabel: String {
         switch self {
-        case .pinyin:  return "拼"
+        case .pinyin:  return "中"
         case .wubi:    return "五"
         case .english: return "英"
         }
@@ -244,7 +244,7 @@ public enum InputScheme: String, Codable, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .pinyin:  return "拼音"
+        case .pinyin:  return "中文 · 混输"
         case .wubi:    return "98五笔"
         case .english: return "English"
         }
@@ -252,7 +252,7 @@ public enum InputScheme: String, Codable, CaseIterable, Sendable {
 
     public var next: InputScheme {
         switch self {
-        case .pinyin:  return .wubi
+        case .pinyin:  return .english
         case .wubi:    return .english
         case .english: return .pinyin
         }
