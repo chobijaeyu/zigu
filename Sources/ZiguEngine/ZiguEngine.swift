@@ -11,6 +11,8 @@ public final class ZiguEngine: ObservableObject {
     @Published public private(set) var selectedIndex: Int = 0
     @Published public private(set) var mode: InputMode = .pinyin
     @Published public private(set) var mastery: [String: MasteryRecord] = [:]
+    @Published public private(set) var isCardExpanded: Bool = false
+    @Published public var autoExpandTricky: Bool = true
 
     public var highlightedEntry: CharacterEntry? {
         switch mode {
@@ -126,15 +128,32 @@ public final class ZiguEngine: ObservableObject {
         guard case .pinyin = mode, !candidates.isEmpty else { return .ignored }
         let count = candidates.count
         selectedIndex = (selectedIndex + delta % count + count) % count
+        syncAutoExpandIfNeeded()
         return .updated
     }
 
-    /// Tab 键：在「拼音浏览」与「原地五笔跟打」之间丝滑切换。
+    @discardableResult
+    public func setCardExpanded(_ expanded: Bool) -> EngineAction {
+        guard !candidates.isEmpty else { return .ignored }
+        if !expanded, case .wubiPractice = mode {
+            mode = .pinyin
+        }
+        isCardExpanded = expanded
+        return .updated
+    }
+
+    @discardableResult
+    public func toggleCardExpanded() -> EngineAction {
+        setCardExpanded(!isCardExpanded)
+    }
+
+    /// Tab 键：在「拼音浏览」与「原地五笔跟打」之间丝滑切换，并自动展开下方拆字卡。
     @discardableResult
     public func togglePracticeMode() -> EngineAction {
         switch mode {
         case .pinyin:
             guard let entry = highlightedEntry else { return .ignored }
+            isCardExpanded = true
             mode = .wubiPractice(target: entry, typed: "", lastMismatch: nil)
             return .updated
         case .wubiPractice:
@@ -179,6 +198,10 @@ public final class ZiguEngine: ObservableObject {
             mode = .pinyin
             return .updated
         case .pinyin:
+            if isCardExpanded {
+                isCardExpanded = false
+                return .updated
+            }
             guard !buffer.isEmpty else { return .ignored }
             resetSession()
             return .updated
@@ -194,6 +217,18 @@ public final class ZiguEngine: ObservableObject {
     private func refreshCandidates() {
         candidates = lookup(query: buffer)
         selectedIndex = 0
+        if candidates.isEmpty {
+            isCardExpanded = false
+        } else {
+            syncAutoExpandIfNeeded()
+        }
+    }
+
+    private func syncAutoExpandIfNeeded() {
+        guard autoExpandTricky, let entry = highlightedEntry else { return }
+        if entry.isTricky {
+            isCardExpanded = true
+        }
     }
 
     private func resetSession() {
@@ -201,6 +236,7 @@ public final class ZiguEngine: ObservableObject {
         candidates = []
         selectedIndex = 0
         mode = .pinyin
+        isCardExpanded = false
     }
 
     private func recordMastery(for char: String, practiced: Bool) {

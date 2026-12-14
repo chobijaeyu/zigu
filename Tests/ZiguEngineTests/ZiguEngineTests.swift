@@ -17,24 +17,35 @@ func bundledDatasetLoadsAndMatchesProjectName() throws {
     #expect(gu?.wubiFull == "mef")
 }
 
-@Test("超过 4 码的易忘字携带跳过部件说明")
-func skippedComponentsPresentForOverFourRootCharacters() throws {
+@Test("超过 4 码的易忘字携带跳过部件说明，并支持自动展开拆字卡")
+func skippedComponentsAndAutoExpandForTrickyCharacters() throws {
     let engine = try ZiguEngine.loadBundledDefault()
-    let ying = engine.lookup(query: "ying").first
+    engine.autoExpandTricky = true
+
+    for ch in "hao" { engine.handleLetter(ch) }
+    #expect(engine.highlightedEntry?.char == "好")
+    #expect(engine.isCardExpanded == false)
+
+    engine.handleEscape()
+    for ch in "ying" { engine.handleLetter(ch) }
+    let ying = engine.highlightedEntry
     #expect(ying?.char == "赢")
     #expect(ying?.wubiFull == "ynky")
     #expect(ying?.skipped.map(\.glyph) == ["月", "贝", "几"])
+    #expect(engine.isCardExpanded == true)
 }
 
-@Test("原地五笔跟打全生命周期：纠错提示、敲完自动上屏并记录掌握度")
+@Test("原地五笔跟打全生命周期：自动展开、纠错提示、敲完上屏并记录掌握度")
 func inlineWubiPracticeLifecycleCommitsAndTracksMastery() throws {
     let engine = try ZiguEngine.loadBundledDefault()
     for ch in "zhao" {
         engine.handleLetter(ch)
     }
     #expect(engine.highlightedEntry?.char == "照")
+    #expect(engine.isCardExpanded == false)
 
     #expect(engine.togglePracticeMode() == .updated)
+    #expect(engine.isCardExpanded == true)
     guard case .wubiPractice(let target, let typed, _) = engine.mode else {
         Issue.record("Expected wubiPractice mode")
         return
@@ -59,16 +70,18 @@ func inlineWubiPracticeLifecycleCommitsAndTracksMastery() throws {
 
     #expect(engine.mode == .pinyin)
     #expect(engine.buffer == "")
+    #expect(engine.isCardExpanded == false)
     #expect(engine.masteryRecord(for: "照") == MasteryRecord(seenCount: 1, practicedCount: 1))
 }
 
-@Test("五笔五区映射完整覆盖 25 键")
-func wubiZoneMappingCoversAll25Keys() {
+@Test("五笔五区映射完整覆盖 25 键并正确计算区内位号")
+func wubiZoneMappingAndPositionLabels() {
     let allKeys = WubiZone.allCases.flatMap(\.keys)
     #expect(Set(allKeys).count == 25)
-    #expect(WubiZone.zone(for: "g") == .heng)
-    #expect(WubiZone.zone(for: "j") == .shu)
-    #expect(WubiZone.zone(for: "e") == .pie)
-    #expect(WubiZone.zone(for: "y") == .na)
-    #expect(WubiZone.zone(for: "v") == .zhe)
+
+    #expect(WubiKeyStep(key: "G", root: "一").zonePositionLabel == "横1")
+    #expect(WubiKeyStep(key: "J", root: "日").zonePositionLabel == "竖2")
+    #expect(WubiKeyStep(key: "I", root: "氵").zonePositionLabel == "捺3")
+    #expect(WubiKeyStep(key: "O", root: "灬").zonePositionLabel == "捺4")
+    #expect(WubiKeyStep(key: "V", root: "刀").zonePositionLabel == "折3")
 }
