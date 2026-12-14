@@ -65,15 +65,19 @@ public struct CandidatePanelView: View {
                     Divider().opacity(0.25)
                 }
 
+                let isChunkPracticeAvailable = (engine.selectedCandidateItem?.isMultiChar == true && engine.recommendedChunkPlan != nil)
                 BreakdownCardView(
                     entry: highlighted,
                     mode: engine.mode,
                     mastery: engine.masteryRecord(for: highlighted.char),
                     motionStart: engine.breakdownMotionStart,
                     onReplayMotion: { engine.replayBreakdownAnimation() },
-                    onOpenMap: onOpenMap
+                    onOpenMap: onOpenMap,
+                    onStartPractice: (engine.selectedCandidateItem?.isMultiChar != true || isChunkPracticeAvailable)
+                        ? { _ = engine.togglePracticeMode() }
+                        : nil,
+                    practiceButtonTitle: isChunkPracticeAvailable ? "跟打词块" : "跟打此字"
                 )
-                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .background(.ultraThinMaterial)
@@ -83,7 +87,6 @@ public struct CandidatePanelView: View {
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8)
         )
         .shadow(color: .black.opacity(0.14), radius: 16, x: 0, y: 7)
-        .animation(.spring(response: 0.2, dampingFraction: 0.88), value: engine.isCardExpanded)
     }
 
     private func phraseCharPickerBar(item: CandidateItem) -> some View {
@@ -279,41 +282,23 @@ public struct CandidatePanelView: View {
         .padding(.vertical, 8)
     }
 
-    /// 场景 A 极简伴随条：最多展示 1 条经审核的真实拆字事实 + 轻量 Tab 跟打入口，绝不堆砌未审核编码。
+    /// 场景 A 极简伴随条：最多展示 1 条经审核的真实拆字事实，绝不堆砌未审核编码或诱导 Tab 劫持输入。
     @ViewBuilder
     private func browseCompanionBar(item: CandidateItem) -> some View {
-        HStack(spacing: 6) {
-            if engine.transparentGuidanceMode, let fact = engine.verifiedBrowseFact(for: item) {
-                HStack(spacing: 4) {
-                    Text(fact.char)
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.primary)
-                    Text(fact.summary)
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 1.5)
-                .background(
-                    Capsule().fill(Color.primary.opacity(0.05))
-                )
+        if engine.transparentGuidanceMode, let fact = engine.verifiedBrowseFact(for: item) {
+            HStack(spacing: 4) {
+                Text(fact.char)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.primary)
+                Text(fact.summary)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
             }
-
-            if let plan = engine.recommendedChunkPlan, !engine.isRecommendationSilenced {
-                Button {
-                    _ = engine.togglePracticeMode()
-                } label: {
-                    Text("Tab 练「\(plan.chunkText)」")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            Capsule().fill(Color.accentColor.opacity(0.11))
-                        )
-                }
-                .buttonStyle(.plain)
-            }
+            .padding(.horizontal, 6.5)
+            .padding(.vertical, 1.5)
+            .background(
+                Capsule().fill(Color.primary.opacity(0.05))
+            )
         }
     }
 

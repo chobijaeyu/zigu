@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import ZiguEngine
 import ZiguUI
@@ -12,6 +13,7 @@ final class CandidateWindowController {
     private let engine: ZiguEngine
     private var lastAnchorRect: NSRect = .zero
     private var layoutEpoch: UInt64 = 0
+    private var cancellables = Set<AnyCancellable>()
 
     init(engine: ZiguEngine, onSelectCandidate: @escaping (Int) -> Void) {
         self.engine = engine
@@ -56,6 +58,14 @@ final class CandidateWindowController {
         self.panel = panel
         self.hostingView = hostingView
         self.toastPanel = toastPanel
+
+        // 监听所有来自鼠标点击或状态切换引起的面板尺寸变化（如点击「查字」「收起」「跟打」「切字」「翻页」）
+        engine.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.scheduleResizeIfVisible()
+            }
+            .store(in: &cancellables)
     }
 
     func update(anchorRect: NSRect) {
@@ -72,6 +82,17 @@ final class CandidateWindowController {
 
         applyFrame(anchorRect: anchorRect)
         panel.orderFrontRegardless()
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.layoutEpoch == expectedEpoch, !self.engine.buffer.isEmpty else { return }
+            self.applyFrame(anchorRect: self.lastAnchorRect)
+        }
+    }
+
+    private func scheduleResizeIfVisible() {
+        guard !engine.buffer.isEmpty, panel.isVisible, lastAnchorRect != .zero else { return }
+        layoutEpoch &+= 1
+        let expectedEpoch = layoutEpoch
 
         DispatchQueue.main.async { [weak self] in
             guard let self, self.layoutEpoch == expectedEpoch, !self.engine.buffer.isEmpty else { return }
@@ -136,10 +157,10 @@ final class CandidateWindowController {
         hostingView.invalidateIntrinsicContentSize()
         hostingView.layoutSubtreeIfNeeded()
 
-        let intrinsic = hostingView.intrinsicContentSize
         let fitting = hostingView.fittingSize
-        let measuredWidth = (intrinsic.width > 0 && intrinsic.width.isFinite) ? intrinsic.width : fitting.width
-        let measuredHeight = (intrinsic.height > 0 && intrinsic.height.isFinite) ? intrinsic.height : fitting.height
+        let intrinsic = hostingView.intrinsicContentSize
+        let measuredWidth = (fitting.width > 0 && fitting.width.isFinite) ? fitting.width : intrinsic.width
+        let measuredHeight = (fitting.height > 0 && fitting.height.isFinite) ? fitting.height : intrinsic.height
 
         let width = max(240, ceil(measuredWidth))
         let height = max(56, ceil(measuredHeight))

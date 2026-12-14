@@ -35,6 +35,8 @@ public struct BreakdownCardView: View {
     public let motionStart: Date
     public var onReplayMotion: (() -> Void)?
     public var onOpenMap: (() -> Void)?
+    public var onStartPractice: (() -> Void)?
+    public var practiceButtonTitle: String
 
     @ObservedObject private var geometry: BreakdownGeometryCache
 
@@ -45,6 +47,8 @@ public struct BreakdownCardView: View {
         motionStart: Date = .distantPast,
         onReplayMotion: (() -> Void)? = nil,
         onOpenMap: (() -> Void)? = nil,
+        onStartPractice: (() -> Void)? = nil,
+        practiceButtonTitle: String = "跟打",
         geometry: BreakdownGeometryCache = .shared
     ) {
         self.entry = entry
@@ -53,6 +57,8 @@ public struct BreakdownCardView: View {
         self.motionStart = motionStart
         self.onReplayMotion = onReplayMotion
         self.onOpenMap = onOpenMap
+        self.onStartPractice = onStartPractice
+        self.practiceButtonTitle = practiceButtonTitle
         self.geometry = geometry
     }
 
@@ -326,8 +332,9 @@ public struct BreakdownCardView: View {
                     let hasLaunched = t >= landingTime(forStep: idx) && t < 0.80
                     let partOpacity: Double = hasLaunched ? 0.38 : Double(min(1.0, activeSplit * 1.15))
 
-                    Text(step.isRecognitionCode ? "识" : step.root)
-                        .font(.system(size: step.isRecognitionCode ? 11.5 : 15, weight: .semibold))
+                    let glyphText = entry.isVerified ? (step.isRecognitionCode ? "识" : step.root) : step.key
+                    Text(glyphText)
+                        .font(.system(size: (entry.isVerified && !step.isRecognitionCode) ? 15 : 11.5, weight: .semibold, design: entry.isVerified ? .default : .monospaced))
                         .foregroundStyle(step.zone.tintColor)
                         .offset(
                             x: targetOffset.width * activeSplit,
@@ -443,9 +450,31 @@ public struct BreakdownCardView: View {
             if case .wubiPractice(_, let typed, let mismatch) = mode {
                 practiceBar(typed: typed, mismatch: mismatch)
             } else {
-                Text("Tab 跟打 · ,/. 或 -/= 翻页 · 点大字或按 0 重播")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text("Tab/Esc 收起 · 点大字或按 0 重播")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    if let onStartPractice {
+                        Button {
+                            onStartPractice()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "keyboard")
+                                    .font(.system(size: 9, weight: .semibold))
+                                Text(practiceButtonTitle)
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(
+                                Capsule().fill(Color.accentColor.opacity(0.12))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
         .frame(width: 278, alignment: .leading)
