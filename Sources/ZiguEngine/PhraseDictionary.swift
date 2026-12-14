@@ -15,19 +15,28 @@ public struct PhraseEntry: Equatable, Sendable {
 /// 加载内置 `pinyin_phrases.tsv`（45,000 高频 2~6 字词组），提供 O(1) 精确音节检索与简拼检索。
 public final class PhraseDictionary: Sendable {
     private let exactBySyllables: [String: [PhraseEntry]]
+    private let exactByJoinedPinyin: [String: [PhraseEntry]]
     private let byInitials: [String: [PhraseEntry]]
     public let allPhrases: [PhraseEntry]
     public let phraseCount: Int
 
-    public static let empty = PhraseDictionary(exactBySyllables: [:], byInitials: [:], allPhrases: [], phraseCount: 0)
+    public static let empty = PhraseDictionary(
+        exactBySyllables: [:],
+        exactByJoinedPinyin: [:],
+        byInitials: [:],
+        allPhrases: [],
+        phraseCount: 0
+    )
 
     public init(
         exactBySyllables: [String: [PhraseEntry]],
+        exactByJoinedPinyin: [String: [PhraseEntry]] = [:],
         byInitials: [String: [PhraseEntry]],
         allPhrases: [PhraseEntry] = [],
         phraseCount: Int
     ) {
         self.exactBySyllables = exactBySyllables
+        self.exactByJoinedPinyin = exactByJoinedPinyin
         self.byInitials = byInitials
         self.allPhrases = allPhrases
         self.phraseCount = phraseCount
@@ -44,6 +53,8 @@ public final class PhraseDictionary: Sendable {
     public static func parseTSV(_ content: String) -> PhraseDictionary {
         var exact: [String: [PhraseEntry]] = [:]
         exact.reserveCapacity(36_000)
+        var exactJoined: [String: [PhraseEntry]] = [:]
+        exactJoined.reserveCapacity(36_000)
         var initials: [String: [PhraseEntry]] = [:]
         initials.reserveCapacity(16_000)
         var all: [PhraseEntry] = []
@@ -61,6 +72,8 @@ public final class PhraseDictionary: Sendable {
             let entry = PhraseEntry(word: word, weight: weight)
 
             exact[pyKey, default: []].append(entry)
+            let joinedKey = pyKey.replacingOccurrences(of: " ", with: "")
+            exactJoined[joinedKey, default: []].append(entry)
             all.append(entry)
             count += 1
 
@@ -81,14 +94,27 @@ public final class PhraseDictionary: Sendable {
             }
         }
 
-        return PhraseDictionary(exactBySyllables: exact, byInitials: initials, allPhrases: all, phraseCount: count)
+        return PhraseDictionary(
+            exactBySyllables: exact,
+            exactByJoinedPinyin: exactJoined,
+            byInitials: initials,
+            allPhrases: all,
+            phraseCount: count
+        )
     }
 
     /// 精确音节序列匹配（如 `["shu", "ru", "fa"] -> [输入法]`）。
-    public func exactMatches(for syllables: [String], limit: Int = 8) -> [PhraseEntry] {
+    public func exactMatches(for syllables: [String], limit: Int = 20) -> [PhraseEntry] {
         guard syllables.count >= 2 else { return [] }
         let key = syllables.joined(separator: " ")
         guard let list = exactBySyllables[key] else { return [] }
+        return Array(list.prefix(limit))
+    }
+
+    /// 无空格连写全拼精确匹配（解决 DP 切分歧义，如 `fangan -> 方案`、`dangan -> 档案`、`tuan -> 图案`）。
+    public func exactJoinedMatches(for joinedPinyin: String, limit: Int = 20) -> [PhraseEntry] {
+        guard !joinedPinyin.isEmpty else { return [] }
+        guard let list = exactByJoinedPinyin[joinedPinyin.lowercased()] else { return [] }
         return Array(list.prefix(limit))
     }
 

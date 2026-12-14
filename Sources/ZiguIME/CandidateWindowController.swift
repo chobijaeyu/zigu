@@ -77,26 +77,24 @@ final class CandidateWindowController {
         }
 
         lastAnchorRect = anchorRect
-        layoutEpoch &+= 1
-        let expectedEpoch = layoutEpoch
-
-        applyFrame(anchorRect: anchorRect)
-        panel.orderFrontRegardless()
-
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.layoutEpoch == expectedEpoch, !self.engine.buffer.isEmpty else { return }
-            self.applyFrame(anchorRect: self.lastAnchorRect)
-        }
+        scheduleCoalescedFrameUpdate(orderFrontIfHidden: true)
     }
 
     private func scheduleResizeIfVisible() {
         guard !engine.buffer.isEmpty, panel.isVisible, lastAnchorRect != .zero else { return }
+        scheduleCoalescedFrameUpdate(orderFrontIfHidden: false)
+    }
+
+    private func scheduleCoalescedFrameUpdate(orderFrontIfHidden: Bool) {
         layoutEpoch &+= 1
         let expectedEpoch = layoutEpoch
 
         DispatchQueue.main.async { [weak self] in
             guard let self, self.layoutEpoch == expectedEpoch, !self.engine.buffer.isEmpty else { return }
             self.applyFrame(anchorRect: self.lastAnchorRect)
+            if orderFrontIfHidden && !self.panel.isVisible {
+                self.panel.orderFrontRegardless()
+            }
         }
     }
 

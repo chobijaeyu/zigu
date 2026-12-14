@@ -65,7 +65,9 @@ public struct CandidatePanelView: View {
                     Divider().opacity(0.25)
                 }
 
-                let isChunkPracticeAvailable = (engine.selectedCandidateItem?.isMultiChar == true && engine.recommendedChunkPlan != nil)
+                let recommendedPlan = (engine.selectedCandidateItem?.isMultiChar == true) ? engine.recommendedChunkPlan : nil
+                let isChunkPracticeAvailable = (recommendedPlan != nil)
+                let practiceTitle = recommendedPlan.map { "跟打「\($0.chunkText)」" } ?? "跟打此字"
                 BreakdownCardView(
                     entry: highlighted,
                     mode: engine.mode,
@@ -76,7 +78,7 @@ public struct CandidatePanelView: View {
                     onStartPractice: (engine.selectedCandidateItem?.isMultiChar != true || isChunkPracticeAvailable)
                         ? { _ = engine.togglePracticeMode() }
                         : nil,
-                    practiceButtonTitle: isChunkPracticeAvailable ? "跟打词块" : "跟打此字"
+                    practiceButtonTitle: practiceTitle
                 )
             }
         }
@@ -122,7 +124,7 @@ public struct CandidatePanelView: View {
 
             Spacer(minLength: 8)
 
-            if let formula = item.wubiPhraseFormula {
+            if let formula = engine.lookupableWubiPhraseFormula(for: item) {
                 HStack(spacing: 3) {
                     Text("词码")
                         .font(.system(size: 9.5, weight: .medium))
@@ -136,6 +138,27 @@ public struct CandidatePanelView: View {
                 .background(
                     Capsule().fill(Color.orange.opacity(0.10))
                 )
+            } else {
+                let chunkFormulas = engine.chunkWubiFormulas(for: item)
+                if !chunkFormulas.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(Array(chunkFormulas.prefix(2).enumerated()), id: \.offset) { _, chunk in
+                            HStack(spacing: 2) {
+                                Text(chunk.text)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                Text(chunk.formula)
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(Color.orange)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule().fill(Color.orange.opacity(0.08))
+                    )
+                }
             }
 
             Text("[ / ] 切字")
