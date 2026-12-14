@@ -25,6 +25,8 @@ public final class ZiguEngine: ObservableObject {
     @Published public var autoExpandTricky: Bool = true
     @Published public private(set) var breakdownMotionStart: Date = .distantPast
 
+    public static let pageSize: Int = 7
+
     /// 带音节分隔符的输入串预览（如 `shurufa -> shu'ru'fa`）。
     public var formattedPreedit: String {
         PinyinSegmenter.formattedPreedit(for: buffer)
@@ -33,6 +35,26 @@ public final class ZiguEngine: ObservableObject {
     public var selectedCandidateItem: CandidateItem? {
         guard candidateItems.indices.contains(selectedIndex) else { return nil }
         return candidateItems[selectedIndex]
+    }
+
+    public var currentPage: Int {
+        guard !candidateItems.isEmpty else { return 0 }
+        return selectedIndex / Self.pageSize
+    }
+
+    public var totalPages: Int {
+        guard !candidateItems.isEmpty else { return 1 }
+        return (candidateItems.count + Self.pageSize - 1) / Self.pageSize
+    }
+
+    public var currentPageCandidates: [(globalIndex: Int, pageOffset: Int, item: CandidateItem)] {
+        guard !candidateItems.isEmpty else { return [] }
+        let start = currentPage * Self.pageSize
+        let end = min(start + Self.pageSize, candidateItems.count)
+        guard start < end else { return [] }
+        return (start..<end).enumerated().map { offset, idx in
+            (globalIndex: idx, pageOffset: offset, item: candidateItems[idx])
+        }
     }
 
     /// 当前高亮待拆解的单字：单字候选直接返回本身；词组/整句返回当前聚焦的字（默认自动挑出最值得学的字）。
@@ -142,7 +164,7 @@ public final class ZiguEngine: ObservableObject {
 
     // MARK: - 统一词组 / 整句 / 拼五混输检索
 
-    public func lookupCandidates(query: String, limit: Int = 24) -> [CandidateItem] {
+    public func lookupCandidates(query: String, limit: Int = 70) -> [CandidateItem] {
         let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty else { return [] }
 
@@ -416,6 +438,32 @@ public final class ZiguEngine: ObservableObject {
         return .updated
     }
 
+    @discardableResult
+    public func nextPage() -> EngineAction {
+        guard case .pinyin = mode, currentPage + 1 < totalPages else { return .ignored }
+        let previousChar = highlightedEntry?.char
+        selectedIndex = (currentPage + 1) * Self.pageSize
+        syncFocusedCharForCurrentCandidate()
+        syncAutoExpandIfNeeded()
+        if isCardExpanded, highlightedEntry?.char != previousChar {
+            replayBreakdownAnimation()
+        }
+        return .updated
+    }
+
+    @discardableResult
+    public func previousPage() -> EngineAction {
+        guard case .pinyin = mode, currentPage > 0 else { return .ignored }
+        let previousChar = highlightedEntry?.char
+        selectedIndex = (currentPage - 1) * Self.pageSize
+        syncFocusedCharForCurrentCandidate()
+        syncAutoExpandIfNeeded()
+        if isCardExpanded, highlightedEntry?.char != previousChar {
+            replayBreakdownAnimation()
+        }
+        return .updated
+    }
+
     /// 在多字词组/整句候选内切换要拆解的单字（如在 `[输] 入 法` 中切到 `入` 或 `法`）。
     @discardableResult
     public func selectFocusedChar(at index: Int) -> EngineAction {
@@ -530,6 +578,13 @@ public final class ZiguEngine: ObservableObject {
         guard case .pinyin = mode, candidateItems.indices.contains(index) else { return .ignored }
         selectedIndex = index
         return commitSelected()
+    }
+
+    @discardableResult
+    public func commitCandidateOnCurrentPage(at pageOffset: Int) -> EngineAction {
+        guard case .pinyin = mode, pageOffset >= 0, pageOffset < Self.pageSize else { return .ignored }
+        let globalIndex = currentPage * Self.pageSize + pageOffset
+        return commitCandidate(at: globalIndex)
     }
 
     @discardableResult
