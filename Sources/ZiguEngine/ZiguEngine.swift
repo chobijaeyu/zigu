@@ -34,6 +34,9 @@ public final class ZiguEngine: ObservableObject {
     @Published public private(set) var isCardExpanded: Bool = false
     @Published public var autoExpandTricky: Bool = true
     @Published public var guidedColdStartEnabled: Bool = true
+    @Published public var transparentGuidanceMode: Bool = true {
+        didSet { refreshChunkRecommendation() }
+    }
     @Published public private(set) var breakdownMotionStart: Date = .distantPast
     @Published public private(set) var recommendedChunkPlan: ChunkPracticePlan?
     @Published public private(set) var selectedPracticeSpan: ChunkSpan?
@@ -92,13 +95,14 @@ public final class ZiguEngine: ObservableObject {
         }
     }
 
-    /// 练块模式下的唯一防泄题展示模型。
+    /// 练块模式下的统一展示模型（默认透明原理解释；关闭透明模式后自动切换为防泄题盲打）。
     public var currentHintPresentation: HintPresentation? {
         guard case .chunkPractice(let session) = mode else { return nil }
         return LearningPolicy.presentation(
             session: session,
             history: learningHistory,
-            catalog: teachingCatalog
+            catalog: teachingCatalog,
+            transparentMode: transparentGuidanceMode
         )
     }
 
@@ -658,14 +662,14 @@ public final class ZiguEngine: ObservableObject {
         return selectFocusedChar(at: next)
     }
 
-    /// 练前点击某个双字词块改选焦点块（进入练习后冻结，不可再换块）。
+    /// 练前点击某个词块改选焦点块（进入练习后冻结，不可再换块）。
     @discardableResult
     public func selectPracticeSpan(_ span: ChunkSpan) -> EngineAction {
         guard case .pinyin = mode,
               let item = selectedCandidateItem,
               span.range.lowerBound >= 0,
               span.range.upperBound <= item.entries.count,
-              span.range.count == 2 else {
+              span.range.count >= 2 else {
             return .ignored
         }
         selectedPracticeSpan = span
@@ -808,11 +812,12 @@ public final class ZiguEngine: ObservableObject {
                 }
 
                 let now = clock()
-                let (_, initialAid) = LearningPolicy.initialStageAndAid(
+                let (_, computedAid) = LearningPolicy.initialStageAndAid(
                     for: 0,
                     plan: plan,
                     history: learningHistory
                 )
+                let initialAid: AidLevel = transparentGuidanceMode ? .key : computedAid
                 let focusEligible = plan.isTransferOpportunity && !learningHistory.globallyExposedChars.contains(plan.focusSlot.char)
                 let session = ChunkSession(
                     sessionID: nextSessionID,
@@ -1043,11 +1048,12 @@ public final class ZiguEngine: ObservableObject {
                 session.cursor = idx + 1
                 session.slotEnteredAt = now
                 session.slotRevision &+= 1
-                let (_, nextInitAid) = LearningPolicy.initialStageAndAid(
+                let (_, computedNextAid) = LearningPolicy.initialStageAndAid(
                     for: session.cursor,
                     plan: session.plan,
                     history: learningHistory
                 )
+                let nextInitAid: AidLevel = transparentGuidanceMode ? .key : computedNextAid
                 session.currentAid = nextInitAid
                 if session.attempts[session.cursor].firstKey == nil {
                     session.attempts[session.cursor].aidBeforeFirst = max(session.attempts[session.cursor].aidBeforeFirst, nextInitAid)
@@ -1158,7 +1164,7 @@ public final class ZiguEngine: ObservableObject {
             catalog: teachingCatalog,
             now: clock(),
             preferredSpan: selectedPracticeSpan,
-            requireScoreThreshold: true
+            requireScoreThreshold: !transparentGuidanceMode
         )
     }
 

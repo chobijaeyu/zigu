@@ -1,8 +1,9 @@
 import SwiftUI
 import ZiguEngine
 
-/// 冷启动专用的受控迷你键盘：严格遵循 `KeyboardCue`，绝不泄露未来键或顺序徽标。
-/// 亮区时同区 5 键视觉完全等权；五区首键（G/H/T/Y/N）旁按需显示极淡的首笔方向锚点，F/J 保留触点短横。
+/// 五笔分区迷你键盘：
+/// - 透明伴随模式：五区常驻极淡地理底色 + 每键单字家族锚点（如 一G 土F 大D 木S 工A），一眼看懂同区排布；
+/// - 盲打回忆模式：严格遵循 `KeyboardCue`，按需隐藏或只亮分区不泄键。
 public struct MiniKeyboardCueView: View {
     private let rows: [[String]] = [
         ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
@@ -10,14 +11,12 @@ public struct MiniKeyboardCueView: View {
         ["Z", "X", "C", "V", "B", "N", "M"]
     ]
 
-    private let zoneAnchorSymbols: [String: String] = [
-        "G": "一", "H": "丨", "T": "丿", "Y": "丶", "N": "乙"
-    ]
-
     public let cue: KeyboardCue
+    public let showZoneGeography: Bool
 
-    public init(cue: KeyboardCue) {
+    public init(cue: KeyboardCue, showZoneGeography: Bool = true) {
         self.cue = cue
+        self.showZoneGeography = showZoneGeography
     }
 
     public var body: some View {
@@ -32,7 +31,7 @@ public struct MiniKeyboardCueView: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary.opacity(0.72))
                 }
-                .frame(maxWidth: .infinity, minHeight: 82, maxHeight: 82)
+                .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(Color.primary.opacity(0.025))
@@ -77,10 +76,10 @@ public struct MiniKeyboardCueView: View {
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
-        .frame(minHeight: 82, maxHeight: 82)
+        .frame(minHeight: 92, maxHeight: 92)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
+                .fill(Color.primary.opacity(0.035))
         )
     }
 
@@ -94,27 +93,36 @@ public struct MiniKeyboardCueView: View {
         let isWubiKey = validZone != nil
         let isTarget = (targetKey != nil && key == targetKey)
         let isInHighlightedZone = (validZone != nil && validZone == highlightedZone)
-        let anchorSymbol = showAnchors ? zoneAnchorSymbols[key] : nil
+        let anchorGlyph = showAnchors ? WubiKeyGuide98.anchorGlyph(for: key) : nil
         let isHomeKey = (key == "F" || key == "J")
 
         let fillColor: Color = {
             if !isWubiKey { return Color.primary.opacity(0.018) }
             if isTarget, let z = validZone { return z.tintColor }
-            if isInHighlightedZone, let z = validZone { return z.tintColor.opacity(0.16) }
+            if isInHighlightedZone, let z = validZone { return z.tintColor.opacity(0.20) }
+            if showZoneGeography, let z = validZone { return z.tintColor.opacity(0.075) }
             return Color.primary.opacity(0.05)
         }()
 
         let strokeColor: Color = {
             if isTarget, let z = validZone { return z.tintColor }
-            if isInHighlightedZone, let z = validZone { return z.tintColor.opacity(0.45) }
+            if isInHighlightedZone, let z = validZone { return z.tintColor.opacity(0.55) }
+            if showZoneGeography, let z = validZone { return z.tintColor.opacity(0.20) }
             return Color.primary.opacity(0.08)
         }()
 
-        let textColor: Color = {
-            if !isWubiKey { return Color.secondary.opacity(0.3) }
+        let keyTextColor: Color = {
+            if !isWubiKey { return Color.secondary.opacity(0.28) }
             if isTarget { return .white }
             if isInHighlightedZone, let z = validZone { return z.tintColor }
-            return Color.secondary.opacity(0.78)
+            return Color.primary.opacity(0.75)
+        }()
+
+        let glyphTextColor: Color = {
+            if isTarget { return Color.white.opacity(0.95) }
+            if isInHighlightedZone, let z = validZone { return z.tintColor }
+            if let z = validZone { return z.tintColor.opacity(0.78) }
+            return Color.secondary.opacity(0.6)
         }()
 
         return ZStack {
@@ -125,34 +133,31 @@ public struct MiniKeyboardCueView: View {
                         .strokeBorder(strokeColor, lineWidth: isTarget ? 1.5 : 0.75)
                 )
 
-            Text(key)
-                .font(.system(size: 10, weight: isTarget ? .bold : .medium, design: .monospaced))
-                .foregroundStyle(textColor)
-
-            if let anchorSymbol {
-                VStack {
-                    HStack {
-                        Spacer(minLength: 0)
-                        Text(anchorSymbol)
-                            .font(.system(size: 6.5, weight: .semibold))
-                            .foregroundStyle(isTarget ? Color.white.opacity(0.9) : (validZone?.tintColor.opacity(0.75) ?? Color.secondary))
-                            .padding(.trailing, 1.5)
-                            .padding(.top, 0.5)
-                    }
-                    Spacer(minLength: 0)
+            if let anchorGlyph {
+                VStack(spacing: -1) {
+                    Text(key)
+                        .font(.system(size: 8.5, weight: isTarget ? .bold : .semibold, design: .monospaced))
+                        .foregroundStyle(keyTextColor)
+                    Text(anchorGlyph)
+                        .font(.system(size: 8.5, weight: isTarget ? .bold : .medium))
+                        .foregroundStyle(glyphTextColor)
                 }
+            } else {
+                Text(key)
+                    .font(.system(size: 10, weight: isTarget ? .bold : .medium, design: .monospaced))
+                    .foregroundStyle(keyTextColor)
             }
 
             if isHomeKey {
                 VStack {
                     Spacer(minLength: 0)
                     Capsule()
-                        .fill(isTarget ? Color.white.opacity(0.85) : Color.secondary.opacity(0.45))
-                        .frame(width: 7, height: 1.3)
-                        .padding(.bottom, 2)
+                        .fill(isTarget ? Color.white.opacity(0.85) : Color.secondary.opacity(0.42))
+                        .frame(width: 7, height: 1.2)
+                        .padding(.bottom, 1.5)
                 }
             }
         }
-        .frame(width: 24, height: 22)
+        .frame(width: 26, height: 25)
     }
 }

@@ -284,18 +284,19 @@ public enum LearningPolicy {
             return nil
         }
 
-        // 门控：若词块内存在 98 基准码位分歧字（且非审核表显式核准的前两码一致字，如「今」），不进自动引导
-        for entry in slice {
-            if catalog.divergentChars.contains(entry.char) && entry.char != "今" {
-                return nil
-            }
-        }
-
         return planSlots.map { pSlot in
             let entry = slice[pSlot.charOffset]
-            let audited = (pSlot.role == .radical)
+            let isDivergent = catalog.divergentChars.contains(entry.char) && entry.char != "今"
+            let audited = (!isDivergent && pSlot.role == .radical)
                 ? catalog.slotEntry(char: entry.char, stepOffset: pSlot.stepOffset, expectedKey: pSlot.key)
                 : nil
+            let fallbackRoot: String? = {
+                if let audited { return audited.rootGlyph }
+                if pSlot.stepOffset < entry.steps.count {
+                    return entry.steps[pSlot.stepOffset].root
+                }
+                return WubiKeyGuide98.anchorGlyph(for: pSlot.key)
+            }()
             return PracticeSlot(
                 charOffset: span.range.lowerBound + pSlot.charOffset,
                 stepOffset: pSlot.stepOffset,
@@ -303,7 +304,7 @@ public enum LearningPolicy {
                 key: pSlot.key,
                 role: audited != nil ? .radical : pSlot.role,
                 rootID: audited?.rootID,
-                rootGlyph: audited?.rootGlyph,
+                rootGlyph: fallbackRoot,
                 carrierID: audited?.carrierID,
                 positionPhrase: audited?.positionPhrase,
                 isSchedulable: audited?.schedulable ?? false
@@ -311,14 +312,16 @@ public enum LearningPolicy {
         }
     }
 
-    /// 校验候选条目是否具备完整的字符-词条对齐与合格双字词块。
+    /// 校验候选条目是否具备完整的字符-词条对齐与可练词块（优先双字词块；若整词为 3~4 字词组也一并支持）。
     public static func eligibleTwoCharSpans(in item: CandidateItem) -> [ChunkSpan] {
         guard item.source == .pinyinSentence || item.source == .pinyinPhrase else { return [] }
         guard item.entries.map(\.char).joined() == item.text else { return [] }
         let spans = item.spans.isEmpty
-            ? [ChunkSpan(range: 0..<item.entries.count, isDictionaryWord: item.entries.count == 2)]
+            ? [ChunkSpan(range: 0..<item.entries.count, isDictionaryWord: item.entries.count >= 2)]
             : item.spans
-        return spans.filter { $0.isDictionaryWord && $0.range.count == 2 }
+        let twoChar = spans.filter { $0.isDictionaryWord && $0.range.count == 2 }
+        if !twoChar.isEmpty { return twoChar }
+        return spans.filter { $0.isDictionaryWord && $0.range.count >= 2 }
     }
 
     /// 在用户原句候选的合格双字词块中选出唯一最优的「焦点块 + 焦点格」。
@@ -445,25 +448,28 @@ public enum LearningPolicy {
             }
         }
 
-        // 若用户显式点选某块但未达自动推荐阈值，只要该块有有效槽位仍允许练块
-        if best == nil, let preferredSpan, !requireScoreThreshold,
-           let builtSlots = slots(for: preferredSpan, in: item, catalog: catalog), !builtSlots.isEmpty {
-            let focusIdx = builtSlots.firstIndex(where: \.isSchedulable) ?? 0
-            let chunkText = Array(item.text)[preferredSpan.range].map(String.init).joined()
-            let chunkKey = chunkStorageKey(text: chunkText, slots: builtSlots)
-            let isNewChunk = (history.chunks[chunkKey]?.completed ?? 0) == 0
-            return ChunkPracticePlan(
-                item: item,
-                buffer: buffer,
-                generation: generation,
-                span: preferredSpan,
-                slots: builtSlots,
-                focus: focusIdx,
-                score: 0,
-                isTransferOpportunity: false,
-                isFirstTimeTeachingRoot: false,
-                isNewChunk: isNewChunk
-            )
+        // 若未命中 10 根调度分，只要允许任意词块（透明伴随模式或用户点选），直接取首个有效词块，不再让用户看到空白！
+        if best == nil, !requireScoreThreshold {
+            let fallbackSpan = preferredSpan ?? candidateSpans.first
+            if let fallbackSpan,
+               let builtSlots = slots(for: fallbackSpan, in: item, catalog: catalog), !builtSlots.isEmpty {
+                let focusIdx = builtSlots.firstIndex(where: \.isSchedulable) ?? 0
+                let chunkText = Array(item.text)[fallbackSpan.range].map(String.init).joined()
+                let chunkKey = chunkStorageKey(text: chunkText, slots: builtSlots)
+                let isNewChunk = (history.chunks[chunkKey]?.completed ?? 0) == 0
+                return ChunkPracticePlan(
+                    item: item,
+                    buffer: buffer,
+                    generation: generation,
+                    span: fallbackSpan,
+                    slots: builtSlots,
+                    focus: focusIdx,
+                    score: 0,
+                    isTransferOpportunity: false,
+                    isFirstTimeTeachingRoot: false,
+                    isNewChunk: isNewChunk
+                )
+            }
         }
 
         guard let winner = best else { return nil }
@@ -553,22 +559,25 @@ public enum LearningPolicy {
         return max(currentAid, timed)
     }
 
-    /// 生成统一防泄题展示模型：未达对应 AidLevel 时绝不输出答案、区色或根名。
+    /// 生成统一展示模型：透明模式直接讲清「为什么这么拆 + 为什么是这个键（同区5键对照）」；盲打模式严格按 AidLevel 逐层揭示。
     public static func presentation(
         session: ChunkSession,
         history: LearningHistory,
-        catalog: TeachingCatalog
+        catalog: TeachingCatalog,
+        transparentMode: Bool = false
     ) -> HintPresentation {
         let idx = min(max(0, session.cursor), max(0, session.plan.slots.count - 1))
         let slot = session.plan.slots[idx]
         let (stage, _) = initialStageAndAid(for: idx, plan: session.plan, history: history)
-        let aid = session.currentAid
+        let aid: AidLevel = transparentMode ? .key : session.currentAid
         let rootInfo = slot.rootID.flatMap { catalog.rootInfo(for: $0) }
         let zone = slot.zone
 
         let slotDisplays: [String] = session.plan.slots.enumerated().map { i, s in
             if i < idx || session.attempts[i].completed {
                 return "✓"
+            } else if transparentMode {
+                return s.key
             } else if i == idx {
                 return aid >= .key ? s.key : "□"
             } else {
@@ -576,7 +585,7 @@ public enum LearningPolicy {
             }
         }
 
-        let showAnchors = (stage == .intro || stage == .familiar || history.practiceEntriesCount < 5)
+        let showAnchors = transparentMode || (stage == .intro || stage == .familiar || history.practiceEntriesCount < 5)
 
         let revealedRoot: String? = (aid >= .root) ? (slot.rootGlyph ?? rootInfo?.glyph) : nil
         let revealedZone: WubiZone? = (aid >= .zone) ? zone : nil
@@ -602,13 +611,24 @@ public enum LearningPolicy {
             }
         }
 
+        let charTotalSteps = session.plan.item.entries.indices.contains(slot.charOffset)
+            ? session.plan.item.entries[slot.charOffset].steps.count
+            : 4
+        let explained = WubiKeyGuide98.explainSlot(
+            slot: slot,
+            chunkCharCount: session.plan.span.range.count,
+            charTotalSteps: charTotalSteps
+        )
+
         let headline: String
         let subline: String?
+        let zoneContrast: String?
 
         if aid == .none {
             let orderLabel = slot.stepOffset == 0 ? "第 1 码" : "第 2 码"
             headline = "「\(slot.char)」\(orderLabel)，试着想一下"
             subline = "按 ↓ 逐层提示 · 空格直接上屏"
+            zoneContrast = nil
         } else if aid == .root {
             if let root = revealedRoot, let pos = slot.positionPhrase {
                 headline = "\(slot.char)的\(pos)是「\(root)」"
@@ -618,6 +638,7 @@ public enum LearningPolicy {
                 headline = "「\(slot.char)」第 \(slot.stepOffset + 1) 码"
             }
             subline = nil
+            zoneContrast = nil
         } else if aid == .zone {
             if let root = revealedRoot, let pos = slot.positionPhrase {
                 headline = "\(slot.char)的\(pos)是「\(root)」"
@@ -631,22 +652,12 @@ public enum LearningPolicy {
             } else {
                 subline = nil
             }
+            zoneContrast = nil
         } else {
-            // aid == .key
-            if let root = revealedRoot, let pos = slot.positionPhrase {
-                headline = "\(slot.char)的\(pos)是「\(root)」→ \(slot.key)"
-            } else if let root = revealedRoot {
-                headline = "「\(slot.char)」取「\(root)」→ \(slot.key)"
-            } else {
-                headline = "「\(slot.char)」第 \(slot.stepOffset + 1) 码 → \(slot.key)"
-            }
-            if let anchor = rootInfo?.anchorHint {
-                subline = anchor
-            } else if let zone {
-                subline = "\(zone.strokeSymbol) \(zone.displayName) · \(zone.directionHint)"
-            } else {
-                subline = nil
-            }
+            // aid == .key（透明引导默认直接走这里，讲透「为什么这么拆 + 为什么是这个键而不是同区别的键」）
+            headline = explained.splitReason
+            subline = explained.keyReason
+            zoneContrast = explained.zoneContrast
         }
 
         return HintPresentation(
@@ -656,12 +667,12 @@ public enum LearningPolicy {
             slotDisplays: slotDisplays,
             headline: headline,
             subline: subline,
+            zoneContrast: zoneContrast,
             analogyNote: session.analogyBanner,
             wrongFeedback: session.lastWrongFeedback,
             keyboardCue: keyboardCue,
             revealedKey: revealedKey,
             revealedZone: revealedZone,
-            revealedKeyOrNil: revealedKey,
             revealedRoot: revealedRoot
         )
     }

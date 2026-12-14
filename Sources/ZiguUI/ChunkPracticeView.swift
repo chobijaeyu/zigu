@@ -1,37 +1,44 @@
 import SwiftUI
 import ZiguEngine
 
-/// 整句练块专用防泄题卡片：只消费 `ChunkSession` 与裁剪后的 `HintPresentation`，
-/// 保持单次 Tab 练习外框稳定不跳动，并按「一句只练一块、一块只独立想一键」克制呈现。
+/// 整句练块专用卡片：
+/// - 透明模式：每一步直接讲清「为什么这么拆」「为什么是这个键」以及「同区 5 键横向对照（如 一G · 土F · 大D · [木S] · 工A）」；
+/// - 盲打模式：按阶段逐层揭示，保留错键分区诊断与跨字迁移回指。
 public struct ChunkPracticeView: View {
     public let session: ChunkSession
     public let presentation: HintPresentation
+    public let showZoneGeography: Bool
     public var onRequestHint: () -> Void
 
     public init(
         session: ChunkSession,
         presentation: HintPresentation,
+        showZoneGeography: Bool = true,
         onRequestHint: @escaping () -> Void = {}
     ) {
         self.session = session
         self.presentation = presentation
+        self.showZoneGeography = showZoneGeography
         self.onRequestHint = onRequestHint
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             sentenceChunkStrip
             slotProgressRow
             guidanceBlock
-            MiniKeyboardCueView(cue: presentation.keyboardCue)
+            if let contrast = presentation.zoneContrast, !contrast.isEmpty {
+                zoneContrastBar(contrast)
+            }
+            MiniKeyboardCueView(cue: presentation.keyboardCue, showZoneGeography: showZoneGeography)
             footerControls
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .frame(width: 396, alignment: .leading)
+        .frame(width: 410, alignment: .leading)
     }
 
-    /// 顶部整句切块条：仅高亮当前练块，其余词块以素色汉字间隔排布，绝不刷彩虹色。
+    /// 顶部整句切块条：高亮当前练块，其余词块以素色汉字间隔排布。
     private var sentenceChunkStrip: some View {
         let item = session.plan.item
         let chars = Array(item.text)
@@ -61,7 +68,7 @@ public struct ChunkPracticeView: View {
         }
     }
 
-    /// 词块 2+2 槽位行：例如 `今  [✓] [□]    天  [□] [□]`
+    /// 词块槽位行：例如 `今  [✓] [Y]    天  [G] [D]`
     private var slotProgressRow: some View {
         let chunkChars = Array(session.plan.chunkText)
 
@@ -87,14 +94,25 @@ public struct ChunkPracticeView: View {
 
             Spacer(minLength: 4)
 
-            Text(presentation.stage.displayName)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    Capsule().fill(Color.primary.opacity(0.06))
-                )
+            if let zone = presentation.revealedZone {
+                Text("\(zone.strokeSymbol) \(zone.displayName)")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(zone.tintColor)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule().fill(zone.tintColor.opacity(0.12))
+                    )
+            } else {
+                Text(presentation.stage.displayName)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        Capsule().fill(Color.primary.opacity(0.06))
+                    )
+            }
         }
     }
 
@@ -115,11 +133,11 @@ public struct ChunkPracticeView: View {
 
         return Text(display)
             .font(.system(size: 12, weight: .bold, design: .monospaced))
-            .foregroundStyle(isCompleted ? .green : (isActive ? accent : .secondary.opacity(0.7)))
+            .foregroundStyle(isCompleted ? .green : (isActive ? accent : .secondary.opacity(0.75)))
             .frame(width: 24, height: 24)
             .background(
                 RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                    .fill(isActive ? accent.opacity(0.11) : Color.primary.opacity(0.035))
+                    .fill(isActive ? accent.opacity(0.12) : Color.primary.opacity(0.035))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 5.5, style: .continuous)
@@ -130,15 +148,13 @@ public struct ChunkPracticeView: View {
             )
     }
 
-    /// 引导文案区（固定最小高度防止停顿升级提示时抖动）
+    /// 引导文案区：第一行讲「为什么这么拆」，第二行讲「为什么是这个键（或错键诊断）」
     private var guidanceBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Text(presentation.headline)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 0)
-            }
+            Text(presentation.headline)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
 
             if let wrong = presentation.wrongFeedback {
                 HStack(spacing: 4) {
@@ -158,8 +174,9 @@ public struct ChunkPracticeView: View {
                 .foregroundStyle(Color.green)
             } else if let subline = presentation.subline {
                 Text(subline)
-                    .font(.system(size: 11))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(presentation.revealedZone?.tintColor ?? .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(" ")
                     .font(.system(size: 11))
@@ -168,26 +185,66 @@ public struct ChunkPracticeView: View {
         .frame(minHeight: 36, alignment: .topLeading)
     }
 
+    /// 同区 5 键横向对照条：一眼看懂为什么是 S 而不是 G/F/D/A
+    private func zoneContrastBar(_ contrast: String) -> some View {
+        let items = contrast.components(separatedBy: " · ")
+        let zoneColor = presentation.revealedZone?.tintColor ?? Color.accentColor
+
+        return HStack(spacing: 4) {
+            Text("同区对照")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+
+            ForEach(Array(items.enumerated()), id: \.offset) { idx, token in
+                if idx > 0 {
+                    Text("·")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.secondary.opacity(0.45))
+                }
+                let isHighlighted = token.hasPrefix("[") && token.hasSuffix("]")
+                let clean = isHighlighted ? String(token.dropFirst().dropLast()) : token
+
+                Text(clean)
+                    .font(.system(size: 10.5, weight: isHighlighted ? .bold : .medium, design: .monospaced))
+                    .foregroundStyle(isHighlighted ? .white : .secondary)
+                    .padding(.horizontal, isHighlighted ? 5.5 : 2.5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(isHighlighted ? zoneColor : Color.clear)
+                    )
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(zoneColor.opacity(0.07))
+        )
+    }
+
     private var footerControls: some View {
         HStack(spacing: 8) {
-            Button {
-                onRequestHint()
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "lightbulb")
-                        .font(.system(size: 9.5))
-                    Text("↓ 提示")
-                        .font(.system(size: 10, weight: .medium))
+            if presentation.aidLevel != .key {
+                Button {
+                    onRequestHint()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "lightbulb")
+                            .font(.system(size: 9.5))
+                        Text("↓ 提示")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        Capsule().fill(Color.primary.opacity(0.06))
+                    )
                 }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
-                .background(
-                    Capsule().fill(Color.primary.opacity(0.06))
-                )
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
-            .disabled(presentation.aidLevel == .key)
 
             Spacer(minLength: 4)
 

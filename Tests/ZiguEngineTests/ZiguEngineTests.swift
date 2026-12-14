@@ -398,6 +398,7 @@ func wholeSentenceChunkPracticeCommitsFullSentenceInOrder() throws {
 func coldStartTransferChainJinToQuanToRen() throws {
     var now = Date(timeIntervalSince1970: 1_760_000_000)
     let engine = try ZiguEngine.loadBundledDefault(clock: { now })
+    engine.transparentGuidanceMode = false
 
     // Day 1: 练「今天」首次认识「人(W)」
     for ch in "jintian" { engine.handleLetter(ch) }
@@ -471,6 +472,7 @@ func wrongKeyDiagnosisTimedAidAndStorePersistence() throws {
 
     let store = LearningStore(fileURL: tempURL)
     let engine = try ZiguEngine.loadBundledDefault(learningStore: store, clock: { now })
+    engine.transparentGuidanceMode = false
 
     // 1. Z 不得静默归入横区
     #expect(WubiZone.zoneIfValid(for: "Z") == nil)
@@ -538,4 +540,43 @@ func wrongKeyDiagnosisTimedAidAndStorePersistence() throws {
     let reloaded = store.load()
     #expect(reloaded.radicals["wb98.ren"]?.isTaught == true)
     #expect(reloaded.completeCommitCount == 1)
+}
+
+@Test("透明原理解释模式：25 键原理完备、任意多字词均可练块并展示同区 5 键对照")
+func transparentGuidanceExplainsSplitAndZoneContrastForAllWords() throws {
+    #expect(WubiKeyGuide98.allKeys.count == 25)
+    #expect(WubiKeyGuide98.zoneContrastStrip(highlighting: "S") == "一G · 土F · 大D · [木S] · 工A")
+    #expect(WubiKeyGuide98.zoneContrastStrip(highlighting: "W") == "禾T · 白R · 月E · [人W] · 金Q")
+
+    let engine = try ZiguEngine.loadBundledDefault()
+    #expect(engine.transparentGuidanceMode == true)
+
+    // 1. 非 10 根词汇「木头」同样生成练块计划，且直接给出拆字原理与横区 5 键对照
+    for ch in "mutou" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "木头")
+    #expect(engine.recommendedChunkPlan?.chunkText == "木头")
+    #expect(engine.togglePracticeMode() == .updated)
+
+    let presMu = engine.currentHintPresentation
+    #expect(presMu?.aidLevel == .key)
+    #expect(presMu?.revealedKey == "S")
+    #expect(presMu?.headline.contains("二字词各取前2码") == true)
+    #expect(presMu?.subline?.contains("木") == true)
+    #expect(presMu?.zoneContrast == "一G · 土F · 大D · [木S] · 工A")
+
+    // 退出回到浏览并测试三字词「输入法」也能无缝练块并整句提交
+    engine.cancelComposition()
+    for ch in "shurufa" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "输入法")
+    #expect(engine.recommendedChunkPlan?.chunkText == "输入法")
+    #expect(engine.togglePracticeMode() == .updated)
+    let presShu = engine.currentHintPresentation
+    #expect(presShu?.aidLevel == .key)
+    #expect(presShu?.headline.contains("三字词取 1+1+2") == true)
+    #expect(presShu?.zoneContrast == "目H · 日J · 口K · [田L] · 山M")
+
+    #expect(engine.handleLetter("l") == .updated)
+    #expect(engine.handleLetter("t") == .updated)
+    #expect(engine.handleLetter("i") == .updated)
+    #expect(engine.handleLetter("f") == .committed(text: "输入法", practiced: true))
 }

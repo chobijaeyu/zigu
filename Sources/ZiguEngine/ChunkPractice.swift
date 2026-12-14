@@ -211,14 +211,15 @@ public struct WrongKeyFeedback: Equatable, Hashable, Sendable {
     }
 }
 
-/// 统一防泄题展示模型：所有 UI（候选条、练习卡、迷你键盘、无障碍文本）只能消费此裁剪后的视图模型。
+/// 统一展示模型：透明引导模式直接展示「为什么这么拆 + 同区 5 键对照」；盲打自测模式按 AidLevel 逐层揭示。
 public struct HintPresentation: Equatable, Hashable, Sendable {
     public let stage: LearningStage
     public let aidLevel: AidLevel
     public let activeSlotIndex: Int
-    public let slotDisplays: [String]          // 例如 ["✓", "□", "□", "□"] 或 ["W", "□", "□", "□"]
-    public let headline: String                // 例如 "今的上面是「人」" 或 "试着想一下"
-    public let subline: String?                // 例如 "丿 撇区 · 左上排" 或 "T 往左数第 4 个，W"
+    public let slotDisplays: [String]          // 例如 ["✓", "W", "□", "□"] 或 ["✓", "□", "□", "□"]
+    public let headline: String                // 例如 "二字词各取前2码：「今」第1码拆出「人」"
+    public let subline: String?                // 例如 "撇区第4位：撇捺撑开的「人/单人旁亻/八」专属位"
+    public let zoneContrast: String?           // 例如 "禾T · 白R · 月E · [人W] · 金Q"
     public let analogyNote: String?            // 仅在答对后显示，例如 "「认」的右边，也是「今」上面的那个人"
     public let wrongFeedback: WrongKeyFeedback?
     public let keyboardCue: KeyboardCue
@@ -233,6 +234,7 @@ public struct HintPresentation: Equatable, Hashable, Sendable {
         slotDisplays: [String],
         headline: String,
         subline: String?,
+        zoneContrast: String? = nil,
         analogyNote: String?,
         wrongFeedback: WrongKeyFeedback?,
         keyboardCue: KeyboardCue,
@@ -246,6 +248,7 @@ public struct HintPresentation: Equatable, Hashable, Sendable {
         self.slotDisplays = slotDisplays
         self.headline = headline
         self.subline = subline
+        self.zoneContrast = zoneContrast
         self.analogyNote = analogyNote
         self.wrongFeedback = wrongFeedback
         self.keyboardCue = keyboardCue

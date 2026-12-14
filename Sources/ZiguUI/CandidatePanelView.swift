@@ -1,8 +1,9 @@
 import SwiftUI
 import ZiguEngine
 
-/// macOS 原生风格横排候选条 + 下方按需展开的随行拆字卡 / 防泄题整句练块卡。
-/// 当开启冷启动引导且命中多字拼音候选时，浏览态自动封住拆字答案泄露，展示克制的词块条与 Tab 入口。
+/// macOS 原生风格横排候选条 + 下方按需展开的随行拆字卡 / 整句练块原理卡。
+/// - 默认透明伴随模式：多字候选直接展示可点选的词块编码与醒目 `Tab 跟打` 入口，按 Tab 展开两行原理解释 + 同区 5 键对照 + 五区地理键盘；
+/// - 盲打防泄题模式（关闭透明开关时）：浏览态隐藏拆字编码，按阶段渐进提示。
 public struct CandidatePanelView: View {
     @ObservedObject public var engine: ZiguEngine
     public var onSelectCandidate: (Int) -> Void
@@ -28,8 +29,7 @@ public struct CandidatePanelView: View {
         return nil
     }
 
-    /// 冷启动引导开启且处于多字拼音浏览态时，隐藏 inline 拆字胶囊与全码以防提前泄题。
-    private var shouldSuppressBrowseAnswers: Bool {
+    private var shouldShowBrowseChunkBar: Bool {
         guard engine.guidedColdStartEnabled,
               engine.inputScheme == .pinyin,
               case .pinyin = engine.mode,
@@ -38,6 +38,10 @@ public struct CandidatePanelView: View {
             return false
         }
         return true
+    }
+
+    private var shouldSuppressBrowseAnswers: Bool {
+        shouldShowBrowseChunkBar && !engine.transparentGuidanceMode
     }
 
     public var body: some View {
@@ -49,6 +53,7 @@ public struct CandidatePanelView: View {
                 ChunkPracticeView(
                     session: session,
                     presentation: presentation,
+                    showZoneGeography: engine.transparentGuidanceMode,
                     onRequestHint: { engine.requestHintStep() }
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -139,7 +144,7 @@ public struct CandidatePanelView: View {
         .padding(.vertical, 6)
     }
 
-    /// 默认紧凑态：仿 macOS 原生横排候选条 + 模式徽章 + 克制词块条（冷启动防泄题）或单字拆字胶囊。
+    /// 默认紧凑态：仿 macOS 原生横排候选条 + 模式徽章 + 词块编码与 Tab 入口 / 单字拆字胶囊。
     private var compactHorizontalBar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
@@ -170,7 +175,7 @@ public struct CandidatePanelView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(Color.accentColor))
-                } else if shouldSuppressBrowseAnswers, let item = engine.selectedCandidateItem {
+                } else if shouldShowBrowseChunkBar, let item = engine.selectedCandidateItem {
                     browseChunkHintBar(item: item)
                 } else if let highlighted = engine.highlightedEntry {
                     inlineRootCapsule(
@@ -262,7 +267,7 @@ public struct CandidatePanelView: View {
         .padding(.vertical, 8)
     }
 
-    /// 浏览态极简无答案词块条：只标出可练的双字词块和灰色 Tab 入口，点击可改选练块，绝不提前泄题。
+    /// 浏览态词块条：透明模式直接展示各词块编码与醒目 Tab 跟打入口；盲打模式保持无答案极简入口。
     @ViewBuilder
     private func browseChunkHintBar(item: CandidateItem) -> some View {
         let eligibleSpans = LearningPolicy.eligibleTwoCharSpans(in: item)
@@ -270,36 +275,82 @@ public struct CandidatePanelView: View {
 
         if let plan = engine.recommendedChunkPlan, !engine.isRecommendationSilenced {
             HStack(spacing: 5) {
-                if eligibleSpans.count > 1 {
-                    ForEach(Array(eligibleSpans.prefix(4).enumerated()), id: \.offset) { _, span in
+                if engine.transparentGuidanceMode {
+                    ForEach(Array(eligibleSpans.prefix(3).enumerated()), id: \.offset) { _, span in
                         let text = String(chars[span.range])
                         let isChosen = (span == plan.span)
+                        let slice = Array(item.entries[span.range])
+                        let code = WubiPhraseCodec.encode(entries: slice)?.segments.joined(separator: "·")
                         Button {
                             engine.selectPracticeSpan(span)
                         } label: {
-                            Text(text)
-                                .font(.system(size: 10.5, weight: isChosen ? .semibold : .regular))
-                                .foregroundStyle(isChosen ? Color.accentColor : .secondary)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                        .fill(isChosen ? Color.accentColor.opacity(0.11) : Color.clear)
-                                )
+                            HStack(spacing: 3) {
+                                Text(text)
+                                    .font(.system(size: 10.5, weight: isChosen ? .semibold : .regular))
+                                if let code {
+                                    Text(code)
+                                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                        .foregroundStyle(isChosen ? Color.accentColor : .secondary)
+                                }
+                            }
+                            .foregroundStyle(isChosen ? Color.primary : .secondary)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                    .fill(isChosen ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.04))
+                            )
                         }
                         .buttonStyle(.plain)
                     }
-                }
 
-                Text("Tab 练「\(plan.chunkText)」")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6.5)
-                    .padding(.vertical, 1.5)
-                    .background(
-                        Capsule().fill(Color.primary.opacity(0.055))
-                    )
+                    Button {
+                        _ = engine.togglePracticeMode()
+                    } label: {
+                        Text("Tab 跟打「\(plan.chunkText)」")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule().fill(Color.accentColor.opacity(0.13))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    if eligibleSpans.count > 1 {
+                        ForEach(Array(eligibleSpans.prefix(4).enumerated()), id: \.offset) { _, span in
+                            let text = String(chars[span.range])
+                            let isChosen = (span == plan.span)
+                            Button {
+                                engine.selectPracticeSpan(span)
+                            } label: {
+                                Text(text)
+                                    .font(.system(size: 10.5, weight: isChosen ? .semibold : .regular))
+                                    .foregroundStyle(isChosen ? Color.accentColor : .secondary)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                            .fill(isChosen ? Color.accentColor.opacity(0.11) : Color.clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Text("Tab 练「\(plan.chunkText)」")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            Capsule().fill(Color.primary.opacity(0.055))
+                        )
+                }
             }
+        } else if engine.transparentGuidanceMode, let highlighted = engine.highlightedEntry {
+            inlineRootCapsule(for: highlighted, showCharPrefix: true)
         }
     }
 
@@ -340,7 +391,7 @@ public struct CandidatePanelView: View {
         )
     }
 
-    /// 紧凑态下不挡视线的单行彩色拆字胶囊（仅在单字模式或关闭冷启动引导时显示）
+    /// 紧凑态下不挡视线的单行彩色拆字胶囊
     private func inlineRootCapsule(for entry: CharacterEntry, showCharPrefix: Bool) -> some View {
         HStack(spacing: 4) {
             if showCharPrefix {
