@@ -9,7 +9,8 @@ let package = Package(
     products: [
         .library(name: "ZiguEngine", targets: ["ZiguEngine"]),
         .library(name: "ZiguUI", targets: ["ZiguUI"]),
-        .executable(name: "ZiguSandbox", targets: ["ZiguSandbox"])
+        .executable(name: "ZiguSandbox", targets: ["ZiguSandbox"]),
+        .executable(name: "ZiguIME", targets: ["ZiguIME"])
     ],
     targets: [
         .target(
@@ -25,6 +26,15 @@ let package = Package(
         .executableTarget(
             name: "ZiguSandbox",
             dependencies: ["ZiguEngine", "ZiguUI"]
+        ),
+        .executableTarget(
+            name: "ZiguIME",
+            dependencies: ["ZiguEngine", "ZiguUI"],
+            exclude: ["Info.plist"],
+            linkerSettings: [
+                .linkedFramework("InputMethodKit"),
+                .linkedFramework("AppKit")
+            ]
         ),
         .testTarget(
             name: "ZiguEngineTests",
