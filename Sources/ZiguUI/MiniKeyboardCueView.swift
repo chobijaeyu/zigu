@@ -23,25 +23,7 @@ public struct MiniKeyboardCueView: View {
         Group {
             switch cue {
             case .hidden:
-                HStack(spacing: 6) {
-                    Image(systemName: "keyboard")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary.opacity(0.55))
-                    Text("回忆态已隐藏键盘提示，先凭直觉敲键，或按 ↓ 逐层求助")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary.opacity(0.72))
-                }
-                .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.primary.opacity(0.025))
-                )
-
-            case .neutral(let showAnchors):
-                keyboardGrid(highlightedZone: nil, targetKey: nil, showAnchors: showAnchors)
-
-            case .zone(let zone, let showAnchors):
-                keyboardGrid(highlightedZone: zone, targetKey: nil, showAnchors: showAnchors)
+                EmptyView()
 
             case .key(let targetKey, let zone, let showAnchors):
                 keyboardGrid(highlightedZone: zone, targetKey: targetKey.uppercased(), showAnchors: showAnchors)

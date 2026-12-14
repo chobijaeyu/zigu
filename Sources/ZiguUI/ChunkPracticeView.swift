@@ -168,43 +168,23 @@ public struct ChunkPracticeView: View {
 
     private var footerControls: some View {
         HStack(spacing: 8) {
-            if session.isGuidedPractice {
-                Button {
-                    onRequestHint()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "keyboard")
-                            .font(.system(size: 9.5))
-                        Text(session.isKeyboardVisible ? "↓ 收起键位" : "↓ 看键位")
-                            .font(.system(size: 10, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        Capsule().fill(Color.primary.opacity(0.06))
-                    )
+            Button {
+                onRequestHint()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "keyboard")
+                        .font(.system(size: 9.5))
+                    Text(session.isKeyboardVisible ? "↓ 收起键位" : "↓ 看键位")
+                        .font(.system(size: 10, weight: .medium))
                 }
-                .buttonStyle(.plain)
-            } else if presentation.aidLevel != .key {
-                Button {
-                    onRequestHint()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "lightbulb")
-                            .font(.system(size: 9.5))
-                        Text("↓ 提示")
-                            .font(.system(size: 10, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2.5)
-                    .background(
-                        Capsule().fill(Color.primary.opacity(0.06))
-                    )
-                }
-                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(
+                    Capsule().fill(Color.primary.opacity(0.06))
+                )
             }
+            .buttonStyle(.plain)
 
             Spacer(minLength: 4)
 

@@ -31,12 +31,10 @@ public struct WubiKeyRationale: Equatable, Hashable, Sendable {
 public struct SlotExplanation: Equatable, Hashable, Sendable {
     public let splitReason: String
     public let keyReason: String?
-    public let zoneContrast: String?
 
-    public init(splitReason: String, keyReason: String?, zoneContrast: String?) {
+    public init(splitReason: String, keyReason: String? = nil) {
         self.splitReason = splitReason
         self.keyReason = keyReason
-        self.zoneContrast = zoneContrast
     }
 }
 
@@ -169,47 +167,23 @@ public enum WubiKeyGuide98 {
 
         switch slot.evidence {
         case .conflict:
-            return SlotExplanation(
-                splitReason: "「\(slot.char)」编码待核对，按 Space 直接上屏",
-                keyReason: nil,
-                zoneContrast: nil
-            )
+            return SlotExplanation(splitReason: "「\(slot.char)」编码待核对，按 Space 直接上屏")
 
         case .codeOnly:
             switch slot.role {
             case .keyName:
-                return SlotExplanation(
-                    splitReason: "\(rulePrefix)：「\(slot.char)」键名字，取 \(upper)",
-                    keyReason: nil,
-                    zoneContrast: nil
-                )
+                return SlotExplanation(splitReason: "\(rulePrefix)：「\(slot.char)」键名字，取 \(upper)")
             case .recognition:
-                return SlotExplanation(
-                    splitReason: "\(rulePrefix)：「\(slot.char)」末笔识别码 \(upper)",
-                    keyReason: nil,
-                    zoneContrast: nil
-                )
+                return SlotExplanation(splitReason: "\(rulePrefix)：「\(slot.char)」末笔识别码 \(upper)")
             case .repeatKey:
-                return SlotExplanation(
-                    splitReason: "\(rulePrefix)：「\(slot.char)」单码字，重按 \(upper)",
-                    keyReason: nil,
-                    zoneContrast: nil
-                )
+                return SlotExplanation(splitReason: "\(rulePrefix)：「\(slot.char)」单码字，重按 \(upper)")
             case .radical, .unknown:
-                return SlotExplanation(
-                    splitReason: "\(rulePrefix)：「\(slot.char)」\(orderText)取 \(upper)",
-                    keyReason: nil,
-                    zoneContrast: nil
-                )
+                return SlotExplanation(splitReason: "\(rulePrefix)：「\(slot.char)」\(orderText)取 \(upper)")
             }
 
         case .verified(let rootGlyph, let positionPhrase):
             let posText = positionPhrase.map { "（\($0)）" } ?? ""
-            return SlotExplanation(
-                splitReason: "\(rulePrefix)：「\(slot.char)」\(orderText)\(posText) \(rootGlyph) → \(upper)",
-                keyReason: nil,
-                zoneContrast: nil
-            )
+            return SlotExplanation(splitReason: "\(rulePrefix)：「\(slot.char)」\(orderText)\(posText) \(rootGlyph) → \(upper)")
         }
     }
 }

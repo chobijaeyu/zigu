@@ -8,32 +8,26 @@ func bundledDatasetLoadsAndMatchesProjectName() throws {
     #expect(engine.schemaName == "98版五笔")
     #expect(engine.allEntries.count >= 30)
 
-    let zi = engine.lookup(query: "zi").first
+    let zi = engine.lookupCandidates(query: "zi").first?.singleEntry
     #expect(zi?.char == "字")
     #expect(zi?.wubiFull == "pbf")
     #expect(zi?.steps.last?.isRecognitionCode == true)
 
-    let gu = engine.lookup(query: "gu").first
+    let gu = engine.lookupCandidates(query: "gu").first?.singleEntry
     #expect(gu?.char == "骨")
     #expect(gu?.wubiFull == "mef")
 }
 
-@Test("超过 4 码的易忘字携带跳过部件说明，并支持自动展开拆字卡")
-func skippedComponentsAndAutoExpandForTrickyCharacters() throws {
+@Test("超过 4 码的易忘字携带跳过部件说明，且默认保持拆字卡收起")
+func skippedComponentsForTrickyCharactersStayCollapsedByDefault() throws {
     let engine = try ZiguEngine.loadBundledDefault()
-    engine.autoExpandTricky = true
 
-    for ch in "hao" { engine.handleLetter(ch) }
-    #expect(engine.highlightedEntry?.char == "好")
-    #expect(engine.isCardExpanded == false)
-
-    engine.handleEscape()
     for ch in "ying" { engine.handleLetter(ch) }
     let ying = engine.highlightedEntry
     #expect(ying?.char == "赢")
     #expect(ying?.wubiFull == "ynky")
     #expect(ying?.skipped.map(\.glyph) == ["月", "贝", "几"])
-    #expect(engine.isCardExpanded == true)
+    #expect(engine.isCardExpanded == false)
 }
 
 @Test("原地五笔跟打全生命周期：自动展开、纠错提示、敲完上屏并记录掌握度")
@@ -113,23 +107,23 @@ func fullTSVDictionaryLoadsAndPreservesCuratedEntries() throws {
     let engine = try ZiguEngine.loadBundledDefault()
     #expect(engine.allEntries.count >= 20_000)
 
-    let zhong = engine.lookup(query: "zhong").first
+    let zhong = engine.lookupCandidates(query: "zhong").first?.singleEntry
     #expect(zhong?.char == "中")
     #expect(zhong?.wubiFull == "khk")
 
-    let guo = engine.lookup(query: "guo").first(where: { $0.char == "国" })
+    let guo = engine.entry(for: "国")
     #expect(guo?.char == "国")
     #expect(guo?.wubiFull == "lgyi")
 
-    let ying = engine.lookup(query: "ying").first
+    let ying = engine.entry(for: "赢")
     #expect(ying?.char == "赢")
     #expect(ying?.skipped.map(\.glyph) == ["月", "贝", "几"])
 
-    let jiu = engine.lookup(query: "jiu").first(where: { $0.char == "旧" })
+    let jiu = engine.entry(for: "旧")
     #expect(jiu?.wubiFull == "hjg")
     #expect(jiu?.wubiShort == "hj")
 
-    let jiu2 = engine.lookup(query: "jiu").first(where: { $0.char == "就" })
+    let jiu2 = engine.entry(for: "就")
     #expect(jiu2?.wubiFull == "yidy")
     #expect(jiu2?.wubiShort == "yi")
 }
@@ -398,85 +392,48 @@ func wholeSentenceChunkPracticeCommitsFullSentenceInOrder() throws {
     #expect(engine.buffer == "")
 }
 
-@Test("冷启动核心迁移链路 今 → 全 → 认：双账本分离、防泄题与跨天掌握")
-func coldStartTransferChainJinToQuanToRen() throws {
-    var now = Date(timeIntervalSince1970: 1_760_000_000)
+@Test("透明跟打跨字类比回指（今 → 全）与双账本轻量记账")
+func transparentPracticeTransferAnalogyAndLedger() throws {
+    let now = Date(timeIntervalSince1970: 1_760_000_000)
     let engine = try ZiguEngine.loadBundledDefault(clock: { now })
-    engine.transparentGuidanceMode = false
 
-    // Day 1: 练「今天」首次认识「人(W)」
+    // 1. 练「今天」建立核心根「人(W)」起点
     for ch in "jintian" { engine.handleLetter(ch) }
     #expect(engine.togglePracticeMode() == .updated)
-    guard case .chunkPractice(let day1Session) = engine.mode else {
+    guard case .chunkPractice(let s1) = engine.mode else {
         Issue.record("Expected chunkPractice")
         return
     }
-    #expect(day1Session.plan.focus == 0)
-    #expect(day1Session.plan.focusSlot.rootID == "wb98.ren")
+    #expect(s1.plan.focus == 0)
+    #expect(s1.plan.focusSlot.rootID == "wb98.ren")
     #expect(engine.handleLetter("w") == .updated)
     #expect(engine.handleLetter("y") == .updated)
     #expect(engine.handleLetter("g") == .updated)
     #expect(engine.handleLetter("d") == .committed(text: "今天", practiced: true))
 
     #expect(engine.learningHistory.radicals["wb98.ren"]?.isTaught == true)
-    #expect(engine.learningHistory.radicals["wb98.ren"]?.independent.isEmpty == true)
     #expect(engine.learningHistory.radicals["wb98.ren"]?.stage == .familiar)
+    #expect(engine.learningHistory.chunks["今天#wygd"]?.completed == 1)
 
-    // Day 2 (+24h): 遇到新词「全部」-> 焦点格「全@0」必须以回忆态无提示起手（绝不泄题）
-    now = now.addingTimeInterval(86_400 + 60)
+    // 2. 练新词「全部」：答对「全@0 = W」后生成类比回指「今」
     for ch in "quanbu" { engine.handleLetter(ch) }
-    #expect(engine.recommendedChunkPlan?.isTransferOpportunity == true)
-    #expect(engine.recommendedChunkPlan?.focus == 0)
     #expect(engine.togglePracticeMode() == .updated)
-
-    let presQuan = engine.currentHintPresentation
-    #expect(presQuan?.stage == .recall)
-    #expect(presQuan?.aidLevel == AidLevel.none)
-    #expect(presQuan?.revealedKey == nil)
-    #expect(presQuan?.revealedZone == nil)
-    #expect(presQuan?.revealedRoot == nil)
-    #expect(presQuan?.keyboardCue == .hidden)
-
-    // 独立首键命中 W -> 记录第 1 次跨字独立成功 + 生成迁移回指
     #expect(engine.handleLetter("w") == .updated)
-    #expect(engine.learningHistory.radicals["wb98.ren"]?.independent.count == 1)
-    #expect(engine.learningHistory.radicals["wb98.ren"]?.stage == .recall)
     #expect(engine.currentHintPresentation?.analogyNote?.contains("今") == true)
     #expect(engine.handleLetter("g") == .updated)
     #expect(engine.handleLetter("u") == .updated)
     #expect(engine.handleLetter("k") == .committed(text: "全部", practiced: true))
-
-    // Day 3 (+24h): 遇到新词「认识」-> 「认@1(W)」换位迁移，得分 7，答对后晋升 mastered
-    now = now.addingTimeInterval(86_400 + 60)
-    for ch in "renshi" { engine.handleLetter(ch) }
-    #expect(engine.recommendedChunkPlan?.isTransferOpportunity == true)
-    #expect(engine.recommendedChunkPlan?.focus == 1)
-    #expect(engine.recommendedChunkPlan?.score == 7)
-    #expect(engine.togglePracticeMode() == .updated)
-
-    // 第 0 格「认@0 = Y」非焦点格直接给提示，打对 Y 后进入第 1 格「认@1 = W」无提示回忆
-    #expect(engine.handleLetter("y") == .updated)
-    let presRenSlot1 = engine.currentHintPresentation
-    #expect(presRenSlot1?.aidLevel == AidLevel.none)
-    #expect(presRenSlot1?.revealedKey == nil)
-    #expect(engine.handleLetter("w") == .updated)
-    #expect(engine.learningHistory.radicals["wb98.ren"]?.independent.count == 2)
-    #expect(engine.learningHistory.radicals["wb98.ren"]?.shiftedIndependentCount == 1)
-    #expect(engine.learningHistory.radicals["wb98.ren"]?.stage == .mastered)
-    #expect(engine.handleLetter("y") == .updated)
-    #expect(engine.handleLetter("k") == .committed(text: "认识", practiced: true))
+    #expect(engine.learningHistory.chunks["全部#wguk"]?.completed == 1)
 }
 
-@Test("错键分区诊断、假时钟阶梯提示与本地持久化往返")
-func wrongKeyDiagnosisTimedAidAndStorePersistence() throws {
-    var now = Date(timeIntervalSince1970: 1_760_100_000)
+@Test("错键分区诊断、本地持久化往返与旧版 v1 学习记录 JSON 向后兼容")
+func wrongKeyDiagnosisStorePersistenceAndLegacyV1Compatibility() throws {
     let tempURL = FileManager.default.temporaryDirectory
         .appendingPathComponent("zigu-test-\(UUID().uuidString).json")
     defer { try? FileManager.default.removeItem(at: tempURL) }
 
     let store = LearningStore(fileURL: tempURL)
-    let engine = try ZiguEngine.loadBundledDefault(learningStore: store, clock: { now })
-    engine.transparentGuidanceMode = false
+    let engine = try ZiguEngine.loadBundledDefault(learningStore: store)
 
     // 1. Z 不得静默归入横区
     #expect(WubiZone.zoneIfValid(for: "Z") == nil)
@@ -495,55 +452,58 @@ func wrongKeyDiagnosisTimedAidAndStorePersistence() throws {
     #expect(crossZone.sameZone == false)
     #expect(crossZone.message.contains("撇"))
 
-    // 3. 假时钟测试回忆态阶梯提示（1500 / 2500 / 3800 ms）+ 过期回调过滤
+    // 3. 持久化往返验证
     for ch in "jintian" { engine.handleLetter(ch) }
     engine.togglePracticeMode()
     engine.handleLetter("w")
     engine.handleLetter("y")
     engine.handleLetter("g")
     engine.handleLetter("d")
-
-    now = now.addingTimeInterval(86_400 + 60)
-    for ch in "quanbu" { engine.handleLetter(ch) }
-    engine.togglePracticeMode()
-    guard case .chunkPractice(let session) = engine.mode else {
-        Issue.record("Expected chunkPractice")
-        return
-    }
-    #expect(engine.currentHintPresentation?.aidLevel == AidLevel.none)
-
-    // 1499ms 仍无提示
-    now = now.addingTimeInterval(1.499)
-    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: session.slotRevision) == .ignored)
-    #expect(engine.currentHintPresentation?.aidLevel == AidLevel.none)
-
-    // 过期 revision 被拒绝
-    now = now.addingTimeInterval(0.010)
-    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: 999) == .ignored)
-
-    // 1509ms 升级到 .root
-    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: session.slotRevision) == .updated)
-    #expect(engine.currentHintPresentation?.aidLevel == .root)
-    #expect(engine.currentHintPresentation?.revealedRoot == "人")
-    #expect(engine.currentHintPresentation?.revealedKey == nil)
-
-    // 2509ms 升级到 .zone
-    now = now.addingTimeInterval(1.0)
-    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: session.slotRevision) == .updated)
-    #expect(engine.currentHintPresentation?.aidLevel == .zone)
-    #expect(engine.currentHintPresentation?.revealedZone == .pie)
-
-    // 3809ms 升级到 .key
-    now = now.addingTimeInterval(1.3)
-    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: session.slotRevision) == .updated)
-    #expect(engine.currentHintPresentation?.aidLevel == .key)
-    #expect(engine.currentHintPresentation?.revealedKey == "W")
-
-    // 4. 持久化往返验证
     engine.saveLearningHistoryImmediately()
+
     let reloaded = store.load()
     #expect(reloaded.radicals["wb98.ren"]?.isTaught == true)
     #expect(reloaded.completeCommitCount == 1)
+
+    // 4. 旧版 v1 JSON（含已退役的盲打字段）无损解码向后兼容
+    let legacyV1JSON = """
+    {
+      "schemaVersion": 1,
+      "completeCommitCount": 42,
+      "practiceEntriesCount": 7,
+      "consecutiveDismissals": 1,
+      "silenceUntilCommit": 50,
+      "totalOpportunities": 9,
+      "independentHits": 5,
+      "recentPracticedChunks": ["今天#wygd"],
+      "globallyExposedChars": ["今"],
+      "radicals": {
+        "wb98.ren": {
+          "review": { "misses": 0 },
+          "exposed": [1],
+          "taughtOn": 1,
+          "taughtOffset": 0,
+          "independent": {},
+          "shiftedIndependentCount": 0,
+          "assisted": 2
+        }
+      },
+      "chunks": {
+        "今天#wygd": {
+          "review": { "misses": 0 },
+          "started": 3,
+          "completed": 2,
+          "cleanDays": [20261214]
+        }
+      }
+    }
+    """
+    try Data(legacyV1JSON.utf8).write(to: tempURL)
+    let decoded = store.load()
+    #expect(decoded.completeCommitCount == 42)
+    #expect(decoded.practiceEntriesCount == 7)
+    #expect(decoded.radicals["wb98.ren"]?.isTaught == true)
+    #expect(decoded.chunks["今天#wygd"]?.completed == 2)
 }
 
 @Test("v1.2 诚实数据契约：我=TRNY、我们=TRWU(门U非立)、未审核字绝不伪造部件、冲突字不调度")
@@ -557,7 +517,6 @@ func v12TruthfulEvidenceAnd98GoldenFacts() throws {
     #expect(WubiKeyGuide98.rationale(for: "E")?.familyLabel.contains("臼") == true)
 
     let engine = try ZiguEngine.loadBundledDefault()
-    #expect(engine.transparentGuidanceMode == true)
 
     // 1. 「我」98 全码必须是 TRNY、一级简码 Q；不再在 divergentChars 黑名单中
     let wo = engine.entry(for: "我")
@@ -582,12 +541,10 @@ func v12TruthfulEvidenceAnd98GoldenFacts() throws {
     #expect(engine.teachingCatalog.slotEntry(char: "他", stepOffset: 1, expectedKey: "B")?.rootGlyph == "也")
     #expect(engine.teachingCatalog.slotEntry(char: "立", stepOffset: 0, expectedKey: "U")?.rootGlyph == "立")
 
-    // 4. 练块减法交互：默认隐藏迷你键盘且不输出 5 键对照条；按 ↓ 展开键盘，再按 ↓ 收起
+    // 4. 练块减法交互：默认隐藏迷你键盘；按 ↓ 展开键盘，再按 ↓ 收起
     #expect(engine.togglePracticeMode() == .updated)
     let presWo = engine.currentHintPresentation
-    #expect(presWo?.aidLevel == .key)
     #expect(presWo?.revealedKey == "T")
-    #expect(presWo?.zoneContrast == nil)
     #expect(presWo?.keyboardCue == .hidden)
 
     #expect(engine.requestHintStep() == .updated)
@@ -628,7 +585,6 @@ func v12GuidedPracticeNeverDemotesAndExplorerBookmarksRoundTrip() throws {
 
     let bookmarkStore = ExplorerBookmarkStore(fileURL: tempURL)
     let engine = try ZiguEngine.loadBundledDefault(bookmarkStore: bookmarkStore)
-    #expect(engine.transparentGuidanceMode == true)
 
     // 连续 4 次准确跟打「今天」，字根「人」的 review.misses 必须恒为 0，绝不降级
     for _ in 0..<4 {
@@ -662,7 +618,6 @@ func v12GuidedPracticeNeverDemotesAndExplorerBookmarksRoundTrip() throws {
 @Test("统一面板状态契约：默认永远收起（我的/后天/赢行为一致），Tab 只展开收起拆字卡不劫持键盘进跟打")
 func unifiedPanelAlwaysCollapsedAndTabNeverHijacksIntoPractice() throws {
     let engine = try ZiguEngine.loadBundledDefault()
-    #expect(engine.autoExpandTricky == false)
 
     // 1. 「我的」「后天」「赢」默认全部保持收起，绝不因途经易忘字随机弹出拆字卡
     for sample in ["wode", "houtian", "ying"] {

@@ -40,9 +40,6 @@ public struct CandidatePanelView: View {
         return true
     }
 
-    private var shouldSuppressBrowseAnswers: Bool {
-        shouldShowBrowseChunkBar && !engine.transparentGuidanceMode
-    }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -277,7 +274,7 @@ public struct CandidatePanelView: View {
                                                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                                                     .fill(isSelected ? Color.white.opacity(0.92) : Color.orange.opacity(0.85))
                                             )
-                                    } else if !shouldSuppressBrowseAnswers, let single = item.singleEntry {
+                                    } else if let single = item.singleEntry {
                                         Text(single.wubiFull.uppercased())
                                             .font(.system(size: 9.5, weight: .medium, design: .monospaced))
                                             .foregroundStyle(isSelected ? Color.white.opacity(0.85) : .secondary.opacity(0.8))
@@ -308,7 +305,7 @@ public struct CandidatePanelView: View {
     /// 场景 A 极简伴随条：最多展示 1 条经审核的真实拆字事实，绝不堆砌未审核编码或诱导 Tab 劫持输入。
     @ViewBuilder
     private func browseCompanionBar(item: CandidateItem) -> some View {
-        if engine.transparentGuidanceMode, let fact = engine.verifiedBrowseFact(for: item) {
+        if let fact = engine.verifiedBrowseFact(for: item) {
             HStack(spacing: 4) {
                 Text(fact.char)
                     .font(.system(size: 11, weight: .bold))
