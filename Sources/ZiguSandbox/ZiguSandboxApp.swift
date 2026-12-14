@@ -11,7 +11,7 @@ struct ZiguSandboxApp: App {
     var body: some Scene {
         WindowGroup("字骨 · Zigu Sandbox") {
             SandboxContentView(viewModel: viewModel, engine: viewModel.engine)
-                .frame(minWidth: 640, minHeight: 520)
+                .frame(minWidth: 680, minHeight: 480)
         }
         .windowResizability(.contentSize)
     }
@@ -27,17 +27,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class SandboxViewModel: ObservableObject {
     let engine: ZiguEngine
     @Published var committedText: String = ""
-    @Published var statusBanner: String = "直接敲拼音即可体验（试试输入 zi、gu、ying、gan、ga、mu、zhao）"
+    @Published var statusBanner: String = "←/→ 选字 · ↓/↑ 展开收起拆字卡 · Tab 原地跟打 · Space 上屏"
+    @Published var showWubiMap: Bool = false
     private var keyMonitor: Any?
 
     let quickSamples: [(label: String, pinyin: String)] = [
+        ("好 (紧凑态)", "hao"),
         ("字 (识别码)", "zi"),
         ("骨 (98码元)", "gu"),
-        ("赢 (超4码跳过)", "ying"),
-        ("尴 (高频易忘)", "gan"),
-        ("尬 (高频易忘)", "ga"),
+        ("赢 (自动展开)", "ying"),
+        ("尴 (自动展开)", "gan"),
         ("照 (标准4码)", "zhao"),
-        ("沐 (识别码)", "mu"),
+        ("沐 (捺1识别)", "mu"),
         ("笔 (98毛在E)", "bi")
     ]
 
@@ -53,6 +54,7 @@ final class SandboxViewModel: ObservableObject {
 
     func injectSample(_ pinyin: String) {
         engine.handleEscape()
+        engine.handleEscape()
         for ch in pinyin {
             engine.handleLetter(ch)
         }
@@ -62,7 +64,13 @@ final class SandboxViewModel: ObservableObject {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            // 保留 Cmd / Ctrl 快捷键（如 Cmd+Q / Cmd+W）
+            if self.showWubiMap {
+                if event.keyCode == 53 { // Esc closes map sheet
+                    self.showWubiMap = false
+                    return nil
+                }
+                return event
+            }
             if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
                 return event
             }
@@ -84,7 +92,7 @@ final class SandboxViewModel: ObservableObject {
             if practiced {
                 statusBanner = "漂亮！刚用 98 五笔亲手敲出了「\(text)」"
             } else {
-                statusBanner = "已上屏「\(text)」— 下次可以按 Tab 试着用五笔敲一遍"
+                statusBanner = "已上屏「\(text)」— 按 ↓ 可看拆字卡，按 Tab 可原地五笔跟打"
             }
         case .updated, .ignored:
             break
@@ -93,11 +101,11 @@ final class SandboxViewModel: ObservableObject {
 
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
         switch event.keyCode {
-        case 48: // Tab
+        case 48: // Tab: toggle inline practice (auto-expands breakdown card)
             let action = engine.togglePracticeMode()
             if action != .ignored {
                 if case .wubiPractice(let target, _, _) = engine.mode {
-                    statusBanner = "已进入「\(target.char)」原地跟打：照着右侧拆字卡敲出 \(target.wubiFull.uppercased())"
+                    statusBanner = "已进入「\(target.char)」原地跟打：照着下方拆字卡敲出 \(target.wubiFull.uppercased())"
                 } else {
                     statusBanner = "已回到拼音伴随模式"
                 }
@@ -118,11 +126,23 @@ final class SandboxViewModel: ObservableObject {
             }
             return false
 
-        case 125: // Down Arrow
+        case 123: // Left Arrow: previous horizontal candidate
+            return engine.moveSelection(delta: -1) != .ignored
+
+        case 124: // Right Arrow: next horizontal candidate
             return engine.moveSelection(delta: 1) != .ignored
 
-        case 126: // Up Arrow
-            return engine.moveSelection(delta: -1) != .ignored
+        case 125: // Down Arrow: expand breakdown card
+            return engine.setCardExpanded(true) != .ignored
+
+        case 126: // Up Arrow: collapse breakdown card
+            return engine.setCardExpanded(false) != .ignored
+
+        case 44: // '/' or '?' toggles breakdown card
+            if !engine.candidates.isEmpty {
+                return engine.toggleCardExpanded() != .ignored
+            }
+            return false
 
         case 49, 36: // Space / Return
             if !engine.buffer.isEmpty {
@@ -143,7 +163,7 @@ final class SandboxViewModel: ObservableObject {
                 handleAction(engine.handleLetter(ch))
                 return true
             }
-            if let digit = Int(String(ch)), digit >= 1, digit <= 8, !engine.candidates.isEmpty {
+            if let digit = Int(String(ch)), digit >= 1, digit <= 7, !engine.candidates.isEmpty {
                 if case .pinyin = engine.mode {
                     handleAction(engine.commitCandidate(at: digit - 1))
                     return true
@@ -159,15 +179,21 @@ struct SandboxContentView: View {
     @ObservedObject var engine: ZiguEngine
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             headerBar
             quickSampleBar
             editorSurface
 
             if !engine.buffer.isEmpty {
-                CandidatePanelView(engine: engine) { index in
-                    viewModel.handleAction(engine.commitCandidate(at: index))
-                }
+                CandidatePanelView(
+                    engine: engine,
+                    onSelectCandidate: { index in
+                        viewModel.handleAction(engine.commitCandidate(at: index))
+                    },
+                    onOpenMap: {
+                        viewModel.showWubiMap = true
+                    }
+                )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -177,29 +203,45 @@ struct SandboxContentView: View {
         .padding(20)
         .background(Color(nsColor: .windowBackgroundColor))
         .animation(.spring(response: 0.22, dampingFraction: 0.86), value: engine.buffer.isEmpty)
+        .sheet(isPresented: $viewModel.showWubiMap) {
+            WubiMapSheetView {
+                viewModel.showWubiMap = false
+            }
+        }
         .onAppear { viewModel.installKeyMonitor() }
         .onDisappear { viewModel.removeKeyMonitor() }
     }
 
     private var headerBar: some View {
-        HStack(alignment: .center) {
+        HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text("字骨 · Zigu")
-                        .font(.system(size: 20, weight: .bold))
-                    Text("v0.1 沙盒")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 19, weight: .bold))
+                    Text("v0.2 原生横排")
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Color.accentColor.opacity(0.12)))
                 }
-                Text("由音入形：打拼音看 98 五笔拆解思路，按 Tab 原地跟打")
-                    .font(.system(size: 12))
+                Text("默认紧凑不挡视线，按 ↓ 或 Tab 在下方展开拆字卡与键位区位规律")
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("清空文本") {
+
+            Toggle("易忘字自动展开", isOn: $engine.autoExpandTricky)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
+
+            Button("五笔 2 分钟地图") {
+                viewModel.showWubiMap = true
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+
+            Button("清空") {
                 viewModel.clearAll()
             }
             .buttonStyle(.bordered)
@@ -226,35 +268,33 @@ struct SandboxContentView: View {
     }
 
     private var editorSurface: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? "在这里直接敲击键盘输入拼音…" : viewModel.committedText)
-                    .font(.system(size: 20))
-                    .foregroundStyle(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? Color.secondary.opacity(0.5) : Color.primary)
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? "直接敲拼音试试（普通字保持紧凑，按 ↓ 看拆字卡，易忘字自动展开）…" : viewModel.committedText)
+                .font(.system(size: 19))
+                .foregroundStyle(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? Color.secondary.opacity(0.5) : Color.primary)
 
-                if !engine.buffer.isEmpty {
-                    Text(engine.buffer)
-                        .font(.system(size: 20, weight: .medium, design: .monospaced))
-                        .underline(true, color: .accentColor)
-                        .foregroundStyle(Color.accentColor)
-                }
-
-                Rectangle()
-                    .fill(Color.accentColor)
-                    .frame(width: 2, height: 22)
-                    .opacity(0.8)
+            if !engine.buffer.isEmpty {
+                Text(engine.buffer)
+                    .font(.system(size: 19, weight: .medium, design: .monospaced))
+                    .underline(true, color: .accentColor)
+                    .foregroundStyle(Color.accentColor)
             }
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-            .padding(14)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(nsColor: .textBackgroundColor))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
-            )
+
+            Rectangle()
+                .fill(Color.accentColor)
+                .frame(width: 2, height: 21)
+                .opacity(0.8)
         }
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+        )
     }
 
     private var footerStatus: some View {
