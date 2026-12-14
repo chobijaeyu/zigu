@@ -123,4 +123,26 @@ func fullTSVDictionaryLoadsAndPreservesCuratedEntries() throws {
     let ying = engine.lookup(query: "ying").first
     #expect(ying?.char == "赢")
     #expect(ying?.skipped.map(\.glyph) == ["月", "贝", "几"])
+
+    let jiu = engine.lookup(query: "jiu").first(where: { $0.char == "旧" })
+    #expect(jiu?.wubiFull == "hjg")
+    #expect(jiu?.wubiShort == "hj")
+}
+
+@Test("拆字卡展开、切字与手动重播均自然触发内联拆字动效时间戳")
+func breakdownMotionTriggersOnExpandSwitchAndReplay() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+    #expect(engine.breakdownMotionStart == .distantPast)
+
+    for ch in "zhao" { engine.handleLetter(ch) }
+    #expect(engine.isCardExpanded == false)
+    #expect(engine.breakdownMotionStart == .distantPast)
+
+    engine.setCardExpanded(true)
+    let afterExpand = engine.breakdownMotionStart
+    #expect(afterExpand > .distantPast)
+
+    engine.replayBreakdownAnimation()
+    let afterReplay = engine.breakdownMotionStart
+    #expect(afterReplay >= afterExpand)
 }

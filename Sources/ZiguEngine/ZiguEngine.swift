@@ -17,6 +17,7 @@ public final class ZiguEngine: ObservableObject {
     @Published public private(set) var mastery: [String: MasteryRecord] = [:]
     @Published public private(set) var isCardExpanded: Bool = false
     @Published public var autoExpandTricky: Bool = true
+    @Published public private(set) var breakdownMotionStart: Date = .distantPast
 
     public var highlightedEntry: CharacterEntry? {
         switch mode {
@@ -176,20 +177,33 @@ public final class ZiguEngine: ObservableObject {
     @discardableResult
     public func moveSelection(delta: Int) -> EngineAction {
         guard case .pinyin = mode, !candidates.isEmpty else { return .ignored }
+        let previousChar = highlightedEntry?.char
         let count = candidates.count
         selectedIndex = (selectedIndex + delta % count + count) % count
         syncAutoExpandIfNeeded()
+        if isCardExpanded, highlightedEntry?.char != previousChar {
+            replayBreakdownAnimation()
+        }
         return .updated
     }
 
     @discardableResult
     public func setCardExpanded(_ expanded: Bool) -> EngineAction {
         guard !candidates.isEmpty else { return .ignored }
+        let wasExpanded = isCardExpanded
         if !expanded, case .wubiPractice = mode {
             mode = .pinyin
         }
         isCardExpanded = expanded
+        if expanded && !wasExpanded {
+            replayBreakdownAnimation()
+        }
         return .updated
+    }
+
+    public func replayBreakdownAnimation() {
+        guard isCardExpanded, highlightedEntry != nil else { return }
+        breakdownMotionStart = Date()
     }
 
     @discardableResult
@@ -264,12 +278,17 @@ public final class ZiguEngine: ObservableObject {
     // MARK: - Internal helpers
 
     private func refreshCandidates() {
+        let previousChar = highlightedEntry?.char
+        let wasExpanded = isCardExpanded
         candidates = lookup(query: buffer)
         selectedIndex = 0
         if candidates.isEmpty {
             isCardExpanded = false
         } else {
             syncAutoExpandIfNeeded()
+            if isCardExpanded && (!wasExpanded || highlightedEntry?.char != previousChar) {
+                replayBreakdownAnimation()
+            }
         }
     }
 

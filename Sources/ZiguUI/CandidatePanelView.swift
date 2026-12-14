@@ -33,6 +33,8 @@ public struct CandidatePanelView: View {
                     entry: highlighted,
                     mode: engine.mode,
                     mastery: engine.masteryRecord(for: highlighted.char),
+                    motionStart: engine.breakdownMotionStart,
+                    onReplayMotion: { engine.replayBreakdownAnimation() },
                     onOpenMap: onOpenMap
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
