@@ -137,7 +137,7 @@ public enum ExplorerCatalog {
             takeaway: "W 键（撇区第 4 位）专门收撇捺撑开的「人、亻、八」这一家。",
             explanation: "撇区 5 键（T R E W Q）从中间向左数，第 4 位是 W。字形相近的「人」「单人旁 亻」「八」同住在 W 键。认识这一个键，就能同时覆盖「今/全/会/认/们/他/八」一大片高频字。",
             samples: [
-                ContrastCharSample(char: "今", code: "WYNB", shortCode: nil, components: ["人 W", "丶 Y", "…"], note: "「人」在上面，第 1 码 W"),
+                ContrastCharSample(char: "今", code: "WYN", shortCode: nil, components: ["人 W", "丶 Y", "乛 N"], note: "「人」在上面，第 1 码 W"),
                 ContrastCharSample(char: "认", code: "YWY", shortCode: "YW", components: ["讠 Y", "人 W", "识 Y"], note: "「人」换到右边，第 2 码依然是 W"),
                 ContrastCharSample(char: "八", code: "WTY", shortCode: "WT", components: ["八 W", "丿 T", "丶 Y"], note: "成字码元：先报键 W，再补首笔撇 T、次笔捺 Y")
             ],

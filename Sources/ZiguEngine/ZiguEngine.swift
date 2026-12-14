@@ -89,7 +89,7 @@ public final class ZiguEngine: ObservableObject {
             guard let item = selectedCandidateItem, !item.entries.isEmpty else { return nil }
             let safeIndex = min(max(0, focusedCharIndex), item.entries.count - 1)
             return item.entries[safeIndex]
-        case .wubiPractice(let target, _, _):
+        case .wubiPractice(_, let target, _, _):
             return target
         case .chunkPractice(let session):
             guard let slot = session.activeSlot,
@@ -539,7 +539,7 @@ public final class ZiguEngine: ObservableObject {
             refreshCandidates()
             return .updated
 
-        case .wubiPractice(let target, let typed, _):
+        case .wubiPractice(let item, let target, let typed, _):
             settleBreakdownAnimation()
             let nextIndex = typed.count
             guard nextIndex < target.wubiFull.count else { return .ignored }
@@ -548,15 +548,13 @@ public final class ZiguEngine: ObservableObject {
             if lower == expectedChar {
                 let updatedTyped = typed + lower
                 if updatedTyped == target.wubiFull {
-                    recordMastery(for: target.char, practiced: true)
-                    resetSession()
-                    return .committed(text: target.char, practiced: true)
+                    return commitItem(item, practiced: true)
                 } else {
-                    mode = .wubiPractice(target: target, typed: updatedTyped, lastMismatch: nil)
+                    mode = .wubiPractice(item: item, target: target, typed: updatedTyped, lastMismatch: nil)
                     return .updated
                 }
             } else {
-                mode = .wubiPractice(target: target, typed: typed, lastMismatch: lower.uppercased())
+                mode = .wubiPractice(item: item, target: target, typed: typed, lastMismatch: lower.uppercased())
                 return .updated
             }
 
@@ -574,11 +572,11 @@ public final class ZiguEngine: ObservableObject {
             refreshCandidates()
             return .updated
 
-        case .wubiPractice(let target, let typed, _):
+        case .wubiPractice(let item, let target, let typed, _):
             if typed.isEmpty {
                 mode = .pinyin
             } else {
-                mode = .wubiPractice(target: target, typed: String(typed.dropLast()), lastMismatch: nil)
+                mode = .wubiPractice(item: item, target: target, typed: String(typed.dropLast()), lastMismatch: nil)
             }
             return .updated
 
@@ -892,7 +890,7 @@ public final class ZiguEngine: ObservableObject {
             }
             let wasExpanded = isCardExpanded
             isCardExpanded = true
-            mode = .wubiPractice(target: entry, typed: "", lastMismatch: nil)
+            mode = .wubiPractice(item: item, target: entry, typed: "", lastMismatch: nil)
             if !wasExpanded {
                 replayBreakdownAnimation()
             }
@@ -920,10 +918,8 @@ public final class ZiguEngine: ObservableObject {
             }
             return commitItem(item, practiced: false)
 
-        case .wubiPractice(let target, _, _):
-            recordMastery(for: target.char, practiced: false)
-            resetSession()
-            return .committed(text: target.char, practiced: false)
+        case .wubiPractice(let item, _, _, _):
+            return commitItem(item, practiced: false)
 
         case .chunkPractice(var session):
             // 练到一半按空格/回车/宿主 commitComposition：先结算已发生证据，再完整提交原候选！
@@ -1078,12 +1074,14 @@ public final class ZiguEngine: ObservableObject {
     // MARK: - 统一候选提交契约（整句上屏绝不丢字）
 
     private func commitItem(_ item: CandidateItem, practiced: Bool) -> EngineAction {
+        let recordSinglePractice = practiced && !item.isMultiChar
         for entry in item.entries {
-            recordMastery(for: entry.char, practiced: false)
+            recordMastery(for: entry.char, practiced: recordSinglePractice)
         }
 
         // 支持整句逐段选词：若只消耗了部分拼音缓冲，保留剩余拼音继续组词，不推进完整提交计数
         if item.consumedInputLength > 0 && item.consumedInputLength < buffer.count {
+            mode = .pinyin
             buffer = String(buffer.dropFirst(item.consumedInputLength))
             refreshCandidates()
             return .partialCommitted(text: item.text)

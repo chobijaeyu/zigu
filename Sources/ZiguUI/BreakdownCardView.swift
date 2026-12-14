@@ -71,14 +71,14 @@ public struct BreakdownCardView: View {
     }
 
     private var practiceTypedCount: Int {
-        if case .wubiPractice(_, let typed, _) = mode {
+        if case .wubiPractice(_, _, let typed, _) = mode {
             return typed.count
         }
         return 0
     }
 
     private var activeStepIndex: Int? {
-        if case .wubiPractice(_, let typed, _) = mode {
+        if case .wubiPractice(_, _, let typed, _) = mode {
             return typed.count < entry.steps.count ? typed.count : nil
         }
         return nil
@@ -128,7 +128,7 @@ public struct BreakdownCardView: View {
                     skippedRow
                 }
 
-                if case .wubiPractice(_, let typed, let mismatch) = mode {
+                if case .wubiPractice(_, _, let typed, let mismatch) = mode {
                     practiceBar(typed: typed, mismatch: mismatch)
                 }
             }
@@ -332,11 +332,11 @@ public struct BreakdownCardView: View {
     }
 
     private func stepSubtitle(for step: WubiKeyStep) -> String {
-        if step.isRecognitionCode {
-            return WubiKeyGuide98.recognitionSummary(for: step.key)
-        }
         guard entry.isVerified else {
             return WubiKeyGuide98.otherFamilyGlyphs(for: step.key, limit: 4)
+        }
+        if step.isRecognitionCode {
+            return WubiKeyGuide98.recognitionSummary(for: step.key)
         }
         return WubiKeyGuide98.otherFamilyGlyphs(for: step.key, excluding: step.root, limit: 4)
     }
