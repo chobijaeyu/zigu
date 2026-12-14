@@ -119,9 +119,9 @@ final class ZiguInputController: IMKInputController {
         }()
 
         switch event.keyCode {
-        case 48: // Tab: 切换整句练块 / 原地五笔跟打
+        case 48: // Tab: 统一展开/收起拆字卡（若已手动进入跟打态则退出）
             guard !engine.buffer.isEmpty else { return false }
-            let action = engine.togglePracticeMode()
+            let action = engine.handleTabToggleCard()
             apply(action: action, client: client)
             return action != .ignored
 

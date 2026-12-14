@@ -32,7 +32,7 @@ final class SandboxViewModel: ObservableObject {
     let explorerModel = WubiExplorerModel()
 
     @Published var committedText: String = ""
-    @Published var statusBanner: String = "←/→ 选词 · Tab 轻练一块（↓ 按需看键位）· Space 随时整句上屏 · 探索器看为什么"
+    @Published var statusBanner: String = "默认永远收起 · Tab / ↓ / 查字 统一展开拆字卡 · 点卡片内「跟打」手动练手 · Space 上屏"
     @Published var showWubiMap: Bool = false
     @Published var showAnimationLab: Bool = false
     @Published var showZoneWarmup: Bool = false
@@ -238,17 +238,13 @@ final class SandboxViewModel: ObservableObject {
         }()
 
         switch event.keyCode {
-        case 48: // Tab: 整句练块 / 单字跟打
-            let action = engine.togglePracticeMode()
+        case 48: // Tab: 统一展开/收起拆字卡（若已手动进入跟打态则退出）
+            let action = engine.handleTabToggleCard()
             if action != .ignored {
                 syncHintTimer()
-                if case .chunkPractice(let session) = engine.mode {
-                    statusBanner = "正在练块「\(session.plan.chunkText)」：完成或按空格均完整上屏原句，按 ↓ 逐层提示"
-                } else if case .wubiPractice(let target, _, _) = engine.mode {
-                    statusBanner = "正在跟打单字「\(target.char)」"
-                } else {
-                    statusBanner = "已回到拼音浏览模式"
-                }
+                statusBanner = engine.isCardExpanded
+                    ? "已展开拆字卡：可切字查看拆解，点卡片内「跟打」才进入五笔输入态"
+                    : "已收起拆字卡，回到拼音浏览"
                 return true
             }
             return false

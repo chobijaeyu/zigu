@@ -33,7 +33,7 @@ public final class ZiguEngine: ObservableObject {
     @Published public private(set) var mastery: [String: MasteryRecord] = [:]
     @Published public private(set) var learningHistory: LearningHistory
     @Published public private(set) var isCardExpanded: Bool = false
-    @Published public var autoExpandTricky: Bool = true
+    @Published public var autoExpandTricky: Bool = false
     @Published public var guidedColdStartEnabled: Bool = true
     @Published public var transparentGuidanceMode: Bool = true {
         didSet { refreshChunkRecommendation() }
@@ -727,6 +727,21 @@ public final class ZiguEngine: ObservableObject {
     @discardableResult
     public func toggleCardExpanded() -> EngineAction {
         setCardExpanded(!isCardExpanded)
+    }
+
+    /// 统一 Tab 键行为：浏览态只展开/收起拆字卡（绝不自动劫持键盘进跟打）；若已手动进入跟打态则退出回到浏览。
+    @discardableResult
+    public func handleTabToggleCard() -> EngineAction {
+        switch mode {
+        case .pinyin:
+            return toggleCardExpanded()
+        case .wubiPractice:
+            mode = .pinyin
+            return .updated
+        case .chunkPractice(var session):
+            exitChunkPracticeToBrowse(&session, countDismissal: true)
+            return .updated
+        }
     }
 
     /// 练块模式下按 ↓ 或点「提示」：跟打模式切换迷你键盘显示；回忆模式仅对当前槽位升一级帮助（无 → 根 → 区 → 键）。

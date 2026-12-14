@@ -656,3 +656,35 @@ func v12GuidedPracticeNeverDemotesAndExplorerBookmarksRoundTrip() throws {
     reloadedEngine.toggleBookmark(for: "们")
     #expect(reloadedEngine.bookmarkedChars == ["我"])
 }
+
+@Test("统一面板状态契约：默认永远收起（我的/后天/赢行为一致），Tab 只展开收起拆字卡不劫持键盘进跟打")
+func unifiedPanelAlwaysCollapsedAndTabNeverHijacksIntoPractice() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+    #expect(engine.autoExpandTricky == false)
+
+    // 1. 「我的」「后天」「赢」默认全部保持收起，绝不因途经易忘字随机弹出拆字卡
+    for sample in ["wode", "houtian", "ying"] {
+        engine.cancelComposition()
+        for ch in sample { engine.handleLetter(ch) }
+        #expect(engine.isCardExpanded == false)
+        #expect(engine.mode == .pinyin)
+    }
+
+    // 2. Tab 统一只展开/收起拆字卡，绝不进入 .chunkPractice 或 .wubiPractice
+    engine.cancelComposition()
+    for ch in "wode" { engine.handleLetter(ch) }
+    #expect(engine.handleTabToggleCard() == .updated)
+    #expect(engine.isCardExpanded == true)
+    #expect(engine.mode == .pinyin)
+
+    // 3. 只有显式点击「跟打」按钮（togglePracticeMode）才进入五笔输入态；再按 Tab 可退出
+    #expect(engine.togglePracticeMode() == .updated)
+    if case .chunkPractice = engine.mode {
+        // ok
+    } else {
+        Issue.record("Expected chunkPractice after explicit manual practice button")
+    }
+    #expect(engine.handleTabToggleCard() == .updated)
+    #expect(engine.mode == .pinyin)
+    #expect(engine.isCardExpanded == false)
+}
