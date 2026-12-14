@@ -193,7 +193,38 @@ public struct MasteryRecord: Codable, Equatable, Sendable {
     }
 }
 
-/// 当前输入会话模式：日常拼音模式 vs 原地五笔跟打模式。
+/// 输入法顶层方案模式：通过单按 Shift 依次轮换（拼音 -> 98五笔 -> 英文 -> 拼音）。
+public enum InputScheme: String, Codable, CaseIterable, Sendable {
+    case pinyin
+    case wubi
+    case english
+
+    public var shortLabel: String {
+        switch self {
+        case .pinyin:  return "拼"
+        case .wubi:    return "五"
+        case .english: return "英"
+        }
+    }
+
+    public var displayName: String {
+        switch self {
+        case .pinyin:  return "拼音"
+        case .wubi:    return "98五笔"
+        case .english: return "English"
+        }
+    }
+
+    public var next: InputScheme {
+        switch self {
+        case .pinyin:  return .wubi
+        case .wubi:    return .english
+        case .english: return .pinyin
+        }
+    }
+}
+
+/// 当前输入会话模式：日常候选浏览 vs 原地五笔跟打模式。
 public enum InputMode: Equatable, Sendable {
     case pinyin
     case wubiPractice(target: CharacterEntry, typed: String, lastMismatch: String?)

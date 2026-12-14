@@ -19,15 +19,25 @@ final class ZiguInputController: IMKInputController {
         }
     }()
 
+    private var pendingSoloShift: Bool = false
+
+    override func recognizedEvents(_ sender: Any!) -> Int {
+        Int(NSEvent.EventTypeMask.keyDown.rawValue | NSEvent.EventTypeMask.flagsChanged.rawValue)
+    }
+
     override func activateServer(_ sender: Any!) {
         super.activateServer(sender)
+        pendingSoloShift = false
         windowController.hide()
+        windowController.hideModeToast()
     }
 
     override func deactivateServer(_ sender: Any!) {
+        pendingSoloShift = false
         Self.sharedEngine.handleEscape()
         Self.sharedEngine.handleEscape()
         windowController.hide()
+        windowController.hideModeToast()
         super.deactivateServer(sender)
     }
 
@@ -42,7 +52,53 @@ final class ZiguInputController: IMKInputController {
     }
 
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
-        guard let event, event.type == .keyDown, let client = sender as? IMKTextInput else {
+        guard let event, let client = sender as? IMKTextInput else {
+            return false
+        }
+
+        let engine = Self.sharedEngine
+
+        // 监听单独按下并松开 Shift 键：依次轮换 拼音 -> 98五笔 -> 英文 -> 拼音
+        if event.type == .flagsChanged {
+            let isShiftKey = event.keyCode == 56 || event.keyCode == 60
+            let activeMods = event.modifierFlags.intersection([.shift, .command, .control, .option])
+
+            if isShiftKey {
+                if activeMods == [.shift] {
+                    pendingSoloShift = true
+                } else if activeMods.isEmpty && pendingSoloShift {
+                    pendingSoloShift = false
+                    let result = engine.cycleInputScheme()
+                    if let raw = result.committedRawBuffer, !raw.isEmpty {
+                        client.insertText(raw, replacementRange: NSRange(location: NSNotFound, length: 0))
+                    } else {
+                        client.setMarkedText(
+                            "",
+                            selectionRange: NSRange(location: 0, length: 0),
+                            replacementRange: NSRange(location: NSNotFound, length: 0)
+                        )
+                    }
+                    windowController.hide()
+                    windowController.showModeToast(scheme: result.newScheme, anchorRect: cursorRect(for: client))
+                    return true
+                } else {
+                    pendingSoloShift = false
+                }
+            } else {
+                pendingSoloShift = false
+            }
+            return false
+        }
+
+        guard event.type == .keyDown else {
+            return false
+        }
+
+        // 任何普通按键按下都取消单按 Shift 判定（保证 Shift+字母大写、Shift+标点绝不误切模式）
+        pendingSoloShift = false
+
+        // 英文模式下完全放行所有按键给系统原生处理
+        if engine.inputScheme == .english {
             return false
         }
 
@@ -51,8 +107,6 @@ final class ZiguInputController: IMKInputController {
         if !event.modifierFlags.intersection(blockedModifiers).isEmpty {
             return false
         }
-
-        let engine = Self.sharedEngine
 
         switch event.keyCode {
         case 48: // Tab: 切换原地五笔跟打模式（自动展开拆字卡）
