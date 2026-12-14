@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ZiguEngine
 
@@ -307,4 +308,234 @@ func levelOneShortCodesAreStrictlyUnique25() throws {
     #expect(byChar["子"]?.wubiShort == "bb")
     #expect(byChar["王"]?.wubiShort == "ggg")
     #expect(byChar["金"]?.wubiShort == "qqq")
+}
+
+@Test("98 五笔二级简码运行时严格唯一，精选词库不再制造重码冲突")
+func levelTwoShortCodesAreStrictlyUnique() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+    let l2Entries = engine.allEntries.filter { $0.wubiShort?.count == 2 }
+    var grouped: [String: [String]] = [:]
+    for entry in l2Entries {
+        grouped[entry.wubiShort!, default: []].append(entry.char)
+    }
+    let collisions = grouped.filter { $0.value.count > 1 }
+    #expect(collisions.isEmpty)
+    #expect(grouped.count >= 600)
+
+    let byChar = Dictionary(uniqueKeysWithValues: engine.allEntries.map { ($0.char, $0) })
+    #expect(byChar["想"]?.wubiShort == "shn")
+    #expect(byChar["忘"]?.wubiShort == "ynn")
+    #expect(byChar["笔"]?.wubiShort == nil)
+}
+
+@Test("审核教学表 10 个核心字根与 111 可调度槽位全部与运行时引擎一致")
+func teachingCatalogIsVerifiedAgainstLiveEngine() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+    let catalog = engine.teachingCatalog
+    #expect(catalog.roots.count == 10)
+    let schedulable = catalog.slots.filter(\.schedulable)
+    #expect(schedulable.count == 111)
+
+    let byChar = Dictionary(uniqueKeysWithValues: engine.allEntries.map { ($0.char, $0) })
+    for slot in schedulable {
+        guard let entry = byChar[slot.char] else {
+            Issue.record("Missing char \(slot.char) in engine")
+            continue
+        }
+        let codeChars = Array(entry.wubiFull.uppercased())
+        #expect(slot.stepOffset < codeChars.count)
+        #expect(String(codeChars[slot.stepOffset]) == slot.key)
+        #expect(entry.steps[slot.stepOffset].root == slot.rootGlyph)
+        #expect(!entry.steps[slot.stepOffset].isRecognitionCode)
+    }
+}
+
+@Test("整句练块提交契约：练完或按空格跳过均按原序提交整句，绝不丢字")
+func wholeSentenceChunkPracticeCommitsFullSentenceInOrder() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+
+    // 1. 练到一半按空格跳过：今天天气 -> Tab -> Space 必须提交「今天天气」而不是「气」
+    for ch in "jintiantianqi" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "今天天气")
+    #expect(engine.selectedCandidateItem?.spans.count == 2)
+
+    #expect(engine.togglePracticeMode() == .updated)
+    guard case .chunkPractice(let s1) = engine.mode else {
+        Issue.record("Expected chunkPractice for 今天天气")
+        return
+    }
+    #expect(s1.plan.chunkText == "今天")
+    #expect(engine.commitSelected() == .committed(text: "今天天气", practiced: false))
+    #expect(engine.buffer == "")
+    #expect(engine.mode == .pinyin)
+
+    // 2. 整句连打「今天全部完成」：DP 保留 3 个双字块，练完焦点块四码后整句一次上屏
+    for ch in "jintianquanbuwancheng" { engine.handleLetter(ch) }
+    guard let sentence = engine.selectedCandidateItem else {
+        Issue.record("Expected sentence candidate")
+        return
+    }
+    #expect(sentence.text == "今天全部完成")
+    #expect(sentence.spans.map(\.range) == [0..<2, 2..<4, 4..<6])
+
+    // 手动选「全部」作为练块，打完 WGUK 后必须整句提交「今天全部完成」
+    #expect(engine.selectPracticeSpan(ChunkSpan(range: 2..<4, isDictionaryWord: true)) == .updated)
+    #expect(engine.togglePracticeMode() == .updated)
+    guard case .chunkPractice(let s2) = engine.mode else {
+        Issue.record("Expected chunkPractice for 全部")
+        return
+    }
+    #expect(s2.plan.chunkText == "全部")
+    #expect(engine.handleLetter("w") == .updated)
+    #expect(engine.handleLetter("g") == .updated)
+    #expect(engine.handleLetter("u") == .updated)
+    #expect(engine.handleLetter("k") == .committed(text: "今天全部完成", practiced: true))
+    #expect(engine.mode == .pinyin)
+    #expect(engine.buffer == "")
+}
+
+@Test("冷启动核心迁移链路 今 → 全 → 认：双账本分离、防泄题与跨天掌握")
+func coldStartTransferChainJinToQuanToRen() throws {
+    var now = Date(timeIntervalSince1970: 1_760_000_000)
+    let engine = try ZiguEngine.loadBundledDefault(clock: { now })
+
+    // Day 1: 练「今天」首次认识「人(W)」
+    for ch in "jintian" { engine.handleLetter(ch) }
+    #expect(engine.togglePracticeMode() == .updated)
+    guard case .chunkPractice(let day1Session) = engine.mode else {
+        Issue.record("Expected chunkPractice")
+        return
+    }
+    #expect(day1Session.plan.focus == 0)
+    #expect(day1Session.plan.focusSlot.rootID == "wb98.ren")
+    #expect(engine.handleLetter("w") == .updated)
+    #expect(engine.handleLetter("y") == .updated)
+    #expect(engine.handleLetter("g") == .updated)
+    #expect(engine.handleLetter("d") == .committed(text: "今天", practiced: true))
+
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.isTaught == true)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.independent.isEmpty == true)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.stage == .familiar)
+
+    // Day 2 (+24h): 遇到新词「全部」-> 焦点格「全@0」必须以回忆态无提示起手（绝不泄题）
+    now = now.addingTimeInterval(86_400 + 60)
+    for ch in "quanbu" { engine.handleLetter(ch) }
+    #expect(engine.recommendedChunkPlan?.isTransferOpportunity == true)
+    #expect(engine.recommendedChunkPlan?.focus == 0)
+    #expect(engine.togglePracticeMode() == .updated)
+
+    let presQuan = engine.currentHintPresentation
+    #expect(presQuan?.stage == .recall)
+    #expect(presQuan?.aidLevel == AidLevel.none)
+    #expect(presQuan?.revealedKey == nil)
+    #expect(presQuan?.revealedZone == nil)
+    #expect(presQuan?.revealedRoot == nil)
+    #expect(presQuan?.keyboardCue == .hidden)
+
+    // 独立首键命中 W -> 记录第 1 次跨字独立成功 + 生成迁移回指
+    #expect(engine.handleLetter("w") == .updated)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.independent.count == 1)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.stage == .recall)
+    #expect(engine.currentHintPresentation?.analogyNote?.contains("今") == true)
+    #expect(engine.handleLetter("g") == .updated)
+    #expect(engine.handleLetter("u") == .updated)
+    #expect(engine.handleLetter("k") == .committed(text: "全部", practiced: true))
+
+    // Day 3 (+24h): 遇到新词「认识」-> 「认@1(W)」换位迁移，得分 7，答对后晋升 mastered
+    now = now.addingTimeInterval(86_400 + 60)
+    for ch in "renshi" { engine.handleLetter(ch) }
+    #expect(engine.recommendedChunkPlan?.isTransferOpportunity == true)
+    #expect(engine.recommendedChunkPlan?.focus == 1)
+    #expect(engine.recommendedChunkPlan?.score == 7)
+    #expect(engine.togglePracticeMode() == .updated)
+
+    // 第 0 格「认@0 = Y」非焦点格直接给提示，打对 Y 后进入第 1 格「认@1 = W」无提示回忆
+    #expect(engine.handleLetter("y") == .updated)
+    let presRenSlot1 = engine.currentHintPresentation
+    #expect(presRenSlot1?.aidLevel == AidLevel.none)
+    #expect(presRenSlot1?.revealedKey == nil)
+    #expect(engine.handleLetter("w") == .updated)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.independent.count == 2)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.shiftedIndependentCount == 1)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.stage == .mastered)
+    #expect(engine.handleLetter("y") == .updated)
+    #expect(engine.handleLetter("k") == .committed(text: "认识", practiced: true))
+}
+
+@Test("错键分区诊断、假时钟阶梯提示与本地持久化往返")
+func wrongKeyDiagnosisTimedAidAndStorePersistence() throws {
+    var now = Date(timeIntervalSince1970: 1_760_100_000)
+    let tempURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-test-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    let store = LearningStore(fileURL: tempURL)
+    let engine = try ZiguEngine.loadBundledDefault(learningStore: store, clock: { now })
+
+    // 1. Z 不得静默归入横区
+    #expect(WubiZone.zoneIfValid(for: "Z") == nil)
+
+    // 2. 同区按偏 vs 跨区分错诊断
+    let slotW = PracticeSlot(
+        charOffset: 0, stepOffset: 0, char: "今", key: "W",
+        role: .radical, rootID: "wb98.ren", rootGlyph: "人",
+        carrierID: 1, positionPhrase: "上面", isSchedulable: true
+    )
+    let sameZone = LearningPolicy.diagnoseWrongKey(pressed: "E", slot: slotW, catalog: engine.teachingCatalog)
+    #expect(sameZone.sameZone == true)
+    #expect(sameZone.message.contains("往左"))
+
+    let crossZone = LearningPolicy.diagnoseWrongKey(pressed: "D", slot: slotW, catalog: engine.teachingCatalog)
+    #expect(crossZone.sameZone == false)
+    #expect(crossZone.message.contains("撇"))
+
+    // 3. 假时钟测试回忆态阶梯提示（1500 / 2500 / 3800 ms）+ 过期回调过滤
+    for ch in "jintian" { engine.handleLetter(ch) }
+    engine.togglePracticeMode()
+    engine.handleLetter("w")
+    engine.handleLetter("y")
+    engine.handleLetter("g")
+    engine.handleLetter("d")
+
+    now = now.addingTimeInterval(86_400 + 60)
+    for ch in "quanbu" { engine.handleLetter(ch) }
+    engine.togglePracticeMode()
+    guard case .chunkPractice(let session) = engine.mode else {
+        Issue.record("Expected chunkPractice")
+        return
+    }
+    #expect(engine.currentHintPresentation?.aidLevel == AidLevel.none)
+
+    // 1499ms 仍无提示
+    now = now.addingTimeInterval(1.499)
+    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: session.slotRevision) == .ignored)
+    #expect(engine.currentHintPresentation?.aidLevel == AidLevel.none)
+
+    // 过期 revision 被拒绝
+    now = now.addingTimeInterval(0.010)
+    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: 999) == .ignored)
+
+    // 1509ms 升级到 .root
+    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: session.slotRevision) == .updated)
+    #expect(engine.currentHintPresentation?.aidLevel == .root)
+    #expect(engine.currentHintPresentation?.revealedRoot == "人")
+    #expect(engine.currentHintPresentation?.revealedKey == nil)
+
+    // 2509ms 升级到 .zone
+    now = now.addingTimeInterval(1.0)
+    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: session.slotRevision) == .updated)
+    #expect(engine.currentHintPresentation?.aidLevel == .zone)
+    #expect(engine.currentHintPresentation?.revealedZone == .pie)
+
+    // 3809ms 升级到 .key
+    now = now.addingTimeInterval(1.3)
+    #expect(engine.tickHintElapsed(sessionID: session.sessionID, slotIndex: 0, revision: session.slotRevision) == .updated)
+    #expect(engine.currentHintPresentation?.aidLevel == .key)
+    #expect(engine.currentHintPresentation?.revealedKey == "W")
+
+    // 4. 持久化往返验证
+    engine.saveLearningHistoryImmediately()
+    let reloaded = store.load()
+    #expect(reloaded.radicals["wb98.ren"]?.isTaught == true)
+    #expect(reloaded.completeCommitCount == 1)
 }
