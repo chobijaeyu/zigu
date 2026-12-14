@@ -80,18 +80,12 @@ public struct BreakdownCardView: View {
     }
 
     public var body: some View {
-        Group {
-            if isPracticeMode {
-                cardContent(progress: 1.0)
-            } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
-                    let elapsed = timeline.date.timeIntervalSince(motionStart)
-                    let progress: Double = (elapsed < 0 || elapsed >= Self.motionDuration)
-                        ? 1.0
-                        : min(1.0, elapsed / Self.motionDuration)
-                    cardContent(progress: progress)
-                }
-            }
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+            let elapsed = timeline.date.timeIntervalSince(motionStart)
+            let progress: Double = (elapsed < 0 || elapsed >= Self.motionDuration)
+                ? 1.0
+                : min(1.0, elapsed / Self.motionDuration)
+            cardContent(progress: progress)
         }
         .coordinateSpace(name: Self.stageSpace)
         .onPreferenceChange(MiniKeyboardKeyCentersPreferenceKey.self) { centers in
@@ -116,7 +110,7 @@ public struct BreakdownCardView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
 
-            if !isPracticeMode && t < 1.0 {
+            if t < 1.0 {
                 flyingKeycapsOverlay(progress: t)
                     .allowsHitTesting(false)
             }
@@ -187,8 +181,8 @@ public struct BreakdownCardView: View {
                     let isNext = activeStepIndex == index
                     let fireStart = flightStartTime(forStep: index)
                     let fireEnd = landingTime(forStep: index)
-                    let isLaunching = !isPracticeMode && t < 1.0 && t >= fireStart && t <= fireEnd + 0.08
-                    let isRevealed = isPracticeMode || t >= fireStart || t >= 1.0
+                    let isLaunching = t < 1.0 && t >= fireStart && t <= fireEnd + 0.08
+                    let isRevealed = t >= fireStart || t >= 1.0
 
                     VStack(spacing: 2) {
                         HStack(spacing: 3) {
@@ -270,7 +264,7 @@ public struct BreakdownCardView: View {
     @ViewBuilder
     private func glyphStageBox(progress t: Double) -> some View {
         let boxSize = Self.glyphBoxSize
-        let isAnimating = !isPracticeMode && t < 1.0
+        let isAnimating = t < 1.0
 
         ZStack(alignment: .bottomTrailing) {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -321,7 +315,7 @@ public struct BreakdownCardView: View {
 
     @ViewBuilder
     private func vectorGlyphStage(strokeData: CharacterStrokeData, progress t: Double, size: CGFloat) -> some View {
-        let isSettled = isPracticeMode || t >= 1.0
+        let isSettled = t >= 1.0
         // 拍 1 (0.00..0.30) 染色并物理掰开，拍 3 末段 (0.85..1.00) 轻柔收回成彩色清晰整字
         let colorPhase = isSettled ? 1.0 : clamp01(t / 0.14)
         let splitOut = isSettled ? 0.0 : easeOutBack(clamp01((t - 0.06) / 0.22))
@@ -392,10 +386,10 @@ public struct BreakdownCardView: View {
 
             MiniKeyboardView(
                 steps: entry.steps,
-                completedCount: practiceTypedCount,
-                activeStepIndex: activeStepIndex,
-                motionProgress: isPracticeMode ? 1.0 : t,
-                landingTimeProvider: isPracticeMode ? nil : { idx in landingTime(forStep: idx) },
+                completedCount: t < 1.0 ? 0 : practiceTypedCount,
+                activeStepIndex: t < 1.0 ? nil : activeStepIndex,
+                motionProgress: t,
+                landingTimeProvider: { idx in landingTime(forStep: idx) },
                 coordinateSpaceName: Self.stageSpace
             )
 
@@ -519,7 +513,7 @@ public struct BreakdownCardView: View {
                 }
             }
 
-            Text("敲完自动上屏 · Space 跳过 · Esc 退出跟打")
+            Text("敲完自动上屏 · 点大字或按 = 重播 · Esc 退出跟打")
                 .font(.system(size: 9.5))
                 .foregroundStyle(.secondary)
         }

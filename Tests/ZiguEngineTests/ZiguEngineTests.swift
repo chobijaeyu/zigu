@@ -133,7 +133,7 @@ func fullTSVDictionaryLoadsAndPreservesCuratedEntries() throws {
     #expect(jiu2?.wubiShort == "yi")
 }
 
-@Test("拆字卡展开、切字与手动重播均自然触发内联拆字动效时间戳")
+@Test("拆字卡展开、切字、跟打重播与按键收口均统一触发内联拆字动效")
 func breakdownMotionTriggersOnExpandSwitchAndReplay() throws {
     let engine = try ZiguEngine.loadBundledDefault()
     #expect(engine.breakdownMotionStart == .distantPast)
@@ -142,11 +142,22 @@ func breakdownMotionTriggersOnExpandSwitchAndReplay() throws {
     #expect(engine.isCardExpanded == false)
     #expect(engine.breakdownMotionStart == .distantPast)
 
-    engine.setCardExpanded(true)
-    let afterExpand = engine.breakdownMotionStart
-    #expect(afterExpand > .distantPast)
+    // 从折叠态直接 Tab 进跟打同样触发动效
+    engine.togglePracticeMode()
+    #expect(engine.isCardExpanded == true)
+    let afterTabExpand = engine.breakdownMotionStart
+    #expect(afterTabExpand > .distantPast)
 
+    // 跟打过程中敲五笔字母立刻收口让位给实时按键高亮
+    engine.handleLetter("j")
+    #expect(engine.breakdownMotionStart == .distantPast)
+
+    // 跟打中途按 = 或点大字仍可重播，且不丢失已敲进度
     engine.replayBreakdownAnimation()
-    let afterReplay = engine.breakdownMotionStart
-    #expect(afterReplay >= afterExpand)
+    #expect(engine.breakdownMotionStart > .distantPast)
+    if case .wubiPractice(_, let typed, _) = engine.mode {
+        #expect(typed == "j")
+    } else {
+        Issue.record("Expected to remain in wubiPractice with typed progress preserved")
+    }
 }

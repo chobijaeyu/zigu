@@ -134,6 +134,7 @@ public final class ZiguEngine: ObservableObject {
             return .updated
 
         case .wubiPractice(let target, let typed, _):
+            settleBreakdownAnimation()
             let nextIndex = typed.count
             guard nextIndex < target.wubiFull.count else { return .ignored }
             let expectedChar = String(target.wubiFull[target.wubiFull.index(target.wubiFull.startIndex, offsetBy: nextIndex)])
@@ -206,6 +207,10 @@ public final class ZiguEngine: ObservableObject {
         breakdownMotionStart = Date()
     }
 
+    public func settleBreakdownAnimation() {
+        breakdownMotionStart = .distantPast
+    }
+
     @discardableResult
     public func toggleCardExpanded() -> EngineAction {
         setCardExpanded(!isCardExpanded)
@@ -217,8 +222,12 @@ public final class ZiguEngine: ObservableObject {
         switch mode {
         case .pinyin:
             guard let entry = highlightedEntry else { return .ignored }
+            let wasExpanded = isCardExpanded
             isCardExpanded = true
             mode = .wubiPractice(target: entry, typed: "", lastMismatch: nil)
+            if !wasExpanded {
+                replayBreakdownAnimation()
+            }
             return .updated
         case .wubiPractice:
             mode = .pinyin
