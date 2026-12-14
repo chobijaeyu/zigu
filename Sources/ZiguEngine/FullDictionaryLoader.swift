@@ -150,8 +150,8 @@ public enum FullDictionaryLoader {
     private static func buildSummary(wubiFull: String, wubiShort: String?, steps: [WubiKeyStep]) -> String {
         let code = wubiFull.uppercased()
         if let short = wubiShort, short != wubiFull {
-            return "98 编码：\(code)，单字简码 \(short.uppercased())（逐码部件待审核）。"
+            return "98 编码：\(code)，简码 \(short.uppercased())。"
         }
-        return "98 编码：\(code)（逐码部件待审核）。"
+        return "98 编码：\(code)。"
     }
 }
