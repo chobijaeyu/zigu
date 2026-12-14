@@ -6,54 +6,24 @@ import ZiguEngine
 public struct WubiMapSheetView: View {
     public var onDismiss: () -> Void
 
-    private struct KeyInfo: Identifiable {
-        let id: String
-        let key: String
-        let sampleRoots: String
-        let isWildcard: Bool
-
-        init(_ key: String, _ sampleRoots: String, isWildcard: Bool = false) {
-            self.id = key
-            self.key = key
-            self.sampleRoots = sampleRoots
-            self.isWildcard = isWildcard
-        }
-    }
-
-    private let keyboardRows: [[KeyInfo]] = [
-        [
-            KeyInfo("Q", "金夕儿"),
-            KeyInfo("W", "人八几"),
-            KeyInfo("E", "月毛用"),
-            KeyInfo("R", "白扌斤"),
-            KeyInfo("T", "禾竹攵"),
-            KeyInfo("Y", "言丶文"),
-            KeyInfo("U", "立冫羊"),
-            KeyInfo("I", "水氵小"),
-            KeyInfo("O", "火灬米"),
-            KeyInfo("P", "之宀辶")
-        ],
-        [
-            KeyInfo("A", "工艹戈"),
-            KeyInfo("S", "木丁西"),
-            KeyInfo("D", "大三石"),
-            KeyInfo("F", "土二寸"),
-            KeyInfo("G", "王一五"),
-            KeyInfo("H", "目丨止"),
-            KeyInfo("J", "日刂虫"),
-            KeyInfo("K", "口中川"),
-            KeyInfo("L", "田车力")
-        ],
-        [
-            KeyInfo("Z", "万能键", isWildcard: true),
-            KeyInfo("X", "纟弓匕"),
-            KeyInfo("C", "又马巴"),
-            KeyInfo("V", "女刀九"),
-            KeyInfo("B", "子耳了"),
-            KeyInfo("N", "乙心尸"),
-            KeyInfo("M", "山贝骨")
-        ]
+    private let keyboardRows: [[String]] = [
+        ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
+        ["A", "S", "D", "F", "G", "H", "J", "K", "L"],
+        ["Z", "X", "C", "V", "B", "N", "M"]
     ]
+
+    private func sampleRoots(for key: String) -> String {
+        if key == "Z" { return "万能键" }
+        guard let raw = WubiKeyGuide98.rationale(for: key)?.familyLabel else {
+            return ""
+        }
+        return raw
+            .components(separatedBy: "·")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .prefix(3)
+            .joined()
+    }
 
     public init(onDismiss: @escaping () -> Void) {
         self.onDismiss = onDismiss
@@ -120,8 +90,8 @@ public struct WubiMapSheetView: View {
                         Spacer().frame(width: 44)
                     }
 
-                    ForEach(row) { info in
-                        keyTile(info)
+                    ForEach(row, id: \.self) { key in
+                        keyTile(key)
                     }
 
                     Spacer(minLength: 0)
@@ -145,28 +115,29 @@ public struct WubiMapSheetView: View {
     }
 
     @ViewBuilder
-    private func keyTile(_ info: KeyInfo) -> some View {
-        let zone = WubiZone.zone(for: info.key)
-        let pos = WubiZone.position(for: info.key)
+    private func keyTile(_ key: String) -> some View {
+        let isWildcard = key == "Z"
+        let zone = WubiZone.zone(for: key)
+        let pos = WubiZone.position(for: key)
 
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(info.key)
+                Text(key)
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .foregroundStyle(info.isWildcard ? Color.secondary : zone.tintColor)
+                    .foregroundStyle(isWildcard ? Color.secondary : zone.tintColor)
 
                 Spacer(minLength: 0)
 
-                if !info.isWildcard {
+                if !isWildcard {
                     Text("\(zone.shortName)\(pos)")
                         .font(.system(size: 8.5, weight: .semibold))
                         .foregroundStyle(zone.tintColor.opacity(0.85))
                 }
             }
 
-            Text(info.sampleRoots)
+            Text(sampleRoots(for: key))
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(info.isWildcard ? Color.secondary.opacity(0.7) : Color.primary.opacity(0.88))
+                .foregroundStyle(isWildcard ? Color.secondary.opacity(0.7) : Color.primary.opacity(0.88))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
@@ -175,13 +146,13 @@ public struct WubiMapSheetView: View {
         .frame(width: 57, height: 44, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(info.isWildcard ? Color.primary.opacity(0.04) : zone.tintColor.opacity(0.11))
+                .fill(isWildcard ? Color.primary.opacity(0.04) : zone.tintColor.opacity(0.11))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .strokeBorder(
-                    info.isWildcard ? Color.primary.opacity(0.12) : zone.tintColor.opacity(0.38),
-                    style: info.isWildcard ? StrokeStyle(lineWidth: 0.8, dash: [3, 2]) : StrokeStyle(lineWidth: 0.9)
+                    isWildcard ? Color.primary.opacity(0.12) : zone.tintColor.opacity(0.38),
+                    style: isWildcard ? StrokeStyle(lineWidth: 0.8, dash: [3, 2]) : StrokeStyle(lineWidth: 0.9)
                 )
         )
     }

@@ -114,6 +114,50 @@ public enum WubiKeyGuide98 {
         allKeys[key.uppercased()]?.anchorGlyph
     }
 
+    /// 返回指定笔画区的 5 个键（按真实 QWERTY 键盘从左到右空间顺序排列）。
+    public static func qwertySpatialKeys(for zone: WubiZone) -> [String] {
+        switch zone {
+        case .heng: return ["A", "S", "D", "F", "G"]
+        case .shu:  return ["H", "J", "K", "L", "M"]
+        case .pie:  return ["Q", "W", "E", "R", "T"]
+        case .na:   return ["Y", "U", "I", "O", "P"]
+        case .zhe:  return ["X", "C", "V", "B", "N"]
+        }
+    }
+
+    /// 返回某键的同键核心字根列表（可排除当前步骤已展示的码元以减少重复）。
+    public static func otherFamilyGlyphs(for key: String, excluding currentRoot: String? = nil, limit: Int = 4) -> String {
+        guard let raw = rationale(for: key)?.familyLabel else {
+            return WubiZone.zone(for: key).shortName
+        }
+        let excluded = currentRoot?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = raw
+            .components(separatedBy: "·")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0 != excluded }
+        let finalParts = parts.isEmpty
+            ? raw.components(separatedBy: "·").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            : parts
+        return finalParts.prefix(limit).joined(separator: " ")
+    }
+
+    /// 返回末笔识别码的结构与末笔说明（如「左右·末横」「杂合·末捺」），避免把识别码误显为普通字根家族。
+    public static func recognitionSummary(for key: String) -> String {
+        let upper = key.uppercased()
+        guard let zone = WubiZone.zoneIfValid(for: upper) else {
+            return "末笔识别码"
+        }
+        let pos = WubiZone.position(for: upper)
+        let structure: String
+        switch pos {
+        case 1: structure = "左右"
+        case 2: structure = "上下"
+        case 3: structure = "杂合"
+        default: return "末笔识别码"
+        }
+        return "\(structure)·末\(zone.shortName)"
+    }
+
     /// 生成同区 5 键横向对照条（供独立探索器使用）。
     public static func zoneContrastStrip(highlighting key: String) -> String {
         let upper = key.uppercased()
