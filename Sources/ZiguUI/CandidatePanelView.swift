@@ -1,8 +1,8 @@
 import SwiftUI
 import ZiguEngine
 
-/// macOS 原生风格横排候选条 + 下方按需展开的随行拆字卡。
-/// 支持单字、多字词组/整句连打以及「拼音 + 98五笔」混合候选展示。
+/// macOS 原生风格横排候选条 + 下方按需展开的随行拆字卡 / 防泄题整句练块卡。
+/// 当开启冷启动引导且命中多字拼音候选时，浏览态自动封住拆字答案泄露，展示克制的词块条与 Tab 入口。
 public struct CandidatePanelView: View {
     @ObservedObject public var engine: ZiguEngine
     public var onSelectCandidate: (Int) -> Void
@@ -18,19 +18,44 @@ public struct CandidatePanelView: View {
         self.onOpenMap = onOpenMap
     }
 
-    private var isPracticeMode: Bool {
+    private var isSinglePracticeMode: Bool {
         if case .wubiPractice = engine.mode { return true }
         return false
+    }
+
+    private var activeChunkSession: ChunkSession? {
+        if case .chunkPractice(let session) = engine.mode { return session }
+        return nil
+    }
+
+    /// 冷启动引导开启且处于多字拼音浏览态时，隐藏 inline 拆字胶囊与全码以防提前泄题。
+    private var shouldSuppressBrowseAnswers: Bool {
+        guard engine.guidedColdStartEnabled,
+              engine.inputScheme == .pinyin,
+              case .pinyin = engine.mode,
+              let item = engine.selectedCandidateItem,
+              item.isMultiChar else {
+            return false
+        }
+        return true
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             compactHorizontalBar
 
-            if engine.isCardExpanded, let highlighted = engine.highlightedEntry {
+            if let session = activeChunkSession, let presentation = engine.currentHintPresentation {
+                Divider().opacity(0.45)
+                ChunkPracticeView(
+                    session: session,
+                    presentation: presentation,
+                    onRequestHint: { engine.requestHintStep() }
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            } else if engine.isCardExpanded, let highlighted = engine.highlightedEntry {
                 Divider().opacity(0.45)
 
-                if let item = engine.selectedCandidateItem, item.isMultiChar, !isPracticeMode {
+                if let item = engine.selectedCandidateItem, item.isMultiChar, !isSinglePracticeMode {
                     phraseCharPickerBar(item: item)
                     Divider().opacity(0.25)
                 }
@@ -114,7 +139,7 @@ public struct CandidatePanelView: View {
         .padding(.vertical, 6)
     }
 
-    /// 默认紧凑态：仿 macOS 原生横排候选条 + 模式徽章 + 当前高亮字的轻量化单行拆字胶囊。
+    /// 默认紧凑态：仿 macOS 原生横排候选条 + 模式徽章 + 克制词块条（冷启动防泄题）或单字拆字胶囊。
     private var compactHorizontalBar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
@@ -131,13 +156,22 @@ public struct CandidatePanelView: View {
                     .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.primary)
 
-                if isPracticeMode {
+                if let session = activeChunkSession {
+                    Text("练块 · \(session.plan.chunkText)")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Color.accentColor))
+                } else if isSinglePracticeMode {
                     Text("五笔跟打")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(Color.accentColor))
+                } else if shouldSuppressBrowseAnswers, let item = engine.selectedCandidateItem {
+                    browseChunkHintBar(item: item)
                 } else if let highlighted = engine.highlightedEntry {
                     inlineRootCapsule(
                         for: highlighted,
@@ -147,12 +181,12 @@ public struct CandidatePanelView: View {
 
                 Spacer(minLength: 8)
 
-                if !engine.candidateItems.isEmpty {
+                if activeChunkSession == nil && !engine.candidateItems.isEmpty {
                     Button {
                         engine.toggleCardExpanded()
                     } label: {
                         HStack(spacing: 3) {
-                            Text(engine.isCardExpanded ? "收起" : "拆字卡")
+                            Text(engine.isCardExpanded ? "收起" : "查字")
                                 .font(.system(size: 10, weight: .medium))
                             Image(systemName: engine.isCardExpanded ? "chevron.up" : "chevron.down")
                                 .font(.system(size: 9, weight: .semibold))
@@ -168,62 +202,105 @@ public struct CandidatePanelView: View {
                 }
             }
 
-            if engine.candidateItems.isEmpty {
-                Text("暂无匹配词条，按 Space 直接上屏原字母")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-            } else {
-                HStack(spacing: 4) {
-                    ForEach(engine.currentPageCandidates, id: \.item.id) { entry in
-                        let isSelected = entry.globalIndex == engine.selectedIndex
-                        let item = entry.item
-                        Button {
-                            onSelectCandidate(entry.globalIndex)
-                        } label: {
-                            HStack(spacing: 3.5) {
-                                Text("\(entry.pageOffset + 1)")
-                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(isSelected ? Color.white.opacity(0.85) : .secondary)
+            if activeChunkSession == nil {
+                if engine.candidateItems.isEmpty {
+                    Text("暂无匹配词条，按 Space 直接上屏原字母")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: 4) {
+                        ForEach(engine.currentPageCandidates, id: \.item.id) { entry in
+                            let isSelected = entry.globalIndex == engine.selectedIndex
+                            let item = entry.item
+                            Button {
+                                onSelectCandidate(entry.globalIndex)
+                            } label: {
+                                HStack(spacing: 3.5) {
+                                    Text("\(entry.pageOffset + 1)")
+                                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : .secondary)
 
-                                Text(item.text)
-                                    .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? .white : .primary)
+                                    Text(item.text)
+                                        .font(.system(size: 15, weight: isSelected ? .semibold : .regular))
+                                        .foregroundStyle(isSelected ? .white : .primary)
 
-                                if engine.inputScheme != .wubi, let badge = item.source.badgeText {
-                                    Text(badge)
-                                        .font(.system(size: 8.5, weight: .bold))
-                                        .foregroundStyle(isSelected ? Color.accentColor : .white)
-                                        .padding(.horizontal, 3.5)
-                                        .padding(.vertical, 0.5)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                                .fill(isSelected ? Color.white.opacity(0.92) : Color.orange.opacity(0.85))
-                                        )
-                                } else if let single = item.singleEntry {
-                                    Text(single.wubiFull.uppercased())
-                                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : .secondary.opacity(0.8))
+                                    if engine.inputScheme != .wubi, let badge = item.source.badgeText {
+                                        Text(badge)
+                                            .font(.system(size: 8.5, weight: .bold))
+                                            .foregroundStyle(isSelected ? Color.accentColor : .white)
+                                            .padding(.horizontal, 3.5)
+                                            .padding(.vertical, 0.5)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                                    .fill(isSelected ? Color.white.opacity(0.92) : Color.orange.opacity(0.85))
+                                            )
+                                    } else if !shouldSuppressBrowseAnswers, let single = item.singleEntry {
+                                        Text(single.wubiFull.uppercased())
+                                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                            .foregroundStyle(isSelected ? Color.white.opacity(0.85) : .secondary.opacity(0.8))
+                                    }
                                 }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .fill(isSelected ? Color.accentColor : Color.clear)
+                                )
                             }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(isSelected ? Color.accentColor : Color.clear)
-                            )
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                    }
 
-                    if engine.totalPages > 1 {
-                        Spacer(minLength: 4)
-                        pageControlBar
+                        if engine.totalPages > 1 {
+                            Spacer(minLength: 4)
+                            pageControlBar
+                        }
                     }
                 }
             }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 8)
+    }
+
+    /// 浏览态极简无答案词块条：只标出可练的双字词块和灰色 Tab 入口，点击可改选练块，绝不提前泄题。
+    @ViewBuilder
+    private func browseChunkHintBar(item: CandidateItem) -> some View {
+        let eligibleSpans = LearningPolicy.eligibleTwoCharSpans(in: item)
+        let chars = Array(item.text)
+
+        if let plan = engine.recommendedChunkPlan, !engine.isRecommendationSilenced {
+            HStack(spacing: 5) {
+                if eligibleSpans.count > 1 {
+                    ForEach(Array(eligibleSpans.prefix(4).enumerated()), id: \.offset) { _, span in
+                        let text = String(chars[span.range])
+                        let isChosen = (span == plan.span)
+                        Button {
+                            engine.selectPracticeSpan(span)
+                        } label: {
+                            Text(text)
+                                .font(.system(size: 10.5, weight: isChosen ? .semibold : .regular))
+                                .foregroundStyle(isChosen ? Color.accentColor : .secondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .fill(isChosen ? Color.accentColor.opacity(0.11) : Color.clear)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Text("Tab 练「\(plan.chunkText)」")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        Capsule().fill(Color.primary.opacity(0.055))
+                    )
+            }
+        }
     }
 
     private var pageControlBar: some View {
@@ -263,7 +340,7 @@ public struct CandidatePanelView: View {
         )
     }
 
-    /// 紧凑态下不挡视线的单行彩色拆字胶囊：例如 [输 · L车 · W人 · G一 · J刂]
+    /// 紧凑态下不挡视线的单行彩色拆字胶囊（仅在单字模式或关闭冷启动引导时显示）
     private func inlineRootCapsule(for entry: CharacterEntry, showCharPrefix: Bool) -> some View {
         HStack(spacing: 4) {
             if showCharPrefix {

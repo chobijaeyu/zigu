@@ -11,7 +11,7 @@ struct ZiguSandboxApp: App {
     var body: some Scene {
         WindowGroup("字骨 · Zigu Sandbox") {
             SandboxContentView(viewModel: viewModel, engine: viewModel.engine)
-                .frame(minWidth: 700, minHeight: 490)
+                .frame(minWidth: 740, minHeight: 540)
         }
         .windowResizability(.contentSize)
     }
@@ -27,26 +27,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class SandboxViewModel: ObservableObject {
     let engine: ZiguEngine
     let animationLabModel: SplitAnimationLabModel
+    let warmupModel = ZoneWarmupModel()
+    let blindQuizModel = BlindQuizModel()
+
     @Published var committedText: String = ""
-    @Published var statusBanner: String = "←/→ 选字 · ↓/↑ 展开收起拆字卡 · Tab 原地跟打 · Space 上屏"
+    @Published var statusBanner: String = "←/→ 选词 · Tab 整句练块（一次只独立想一键）· ↓ 逐层提示 · Space 整句上屏"
     @Published var showWubiMap: Bool = false
     @Published var showAnimationLab: Bool = false
+    @Published var showZoneWarmup: Bool = false
+    @Published var showBlindQuiz: Bool = false
+
     private var keyMonitor: Any?
+    private var hintTimer: Timer?
 
     let quickSamples: [(label: String, pinyin: String)] = [
-        ("好 (紧凑态)", "hao"),
-        ("字 (识别码)", "zi"),
-        ("骨 (98码元)", "gu"),
-        ("赢 (自动展开)", "ying"),
-        ("尴 (自动展开)", "gan"),
-        ("照 (标准4码)", "zhao"),
-        ("沐 (捺1识别)", "mu"),
-        ("笔 (98毛在E)", "bi")
+        ("今天天气真好", "jintiantianqizhenhao"),
+        ("今天全部完成", "jintianquanbuwancheng"),
+        ("认识一下", "renshiyixia"),
+        ("太阳很大", "taiyanghenda"),
+        ("时间很快", "shijianhenkuai"),
+        ("输入法", "shurufa"),
+        ("赢 (易忘字)", "ying")
     ]
 
     init() {
-        let loaded = (try? ZiguEngine.loadBundledDefault())
-            ?? ZiguEngine(dataset: WubiSchemaDataset(schemaName: "98版五笔", version: "empty", entries: []))
+        let store = LearningStore.defaultStore(profile: "sandbox")
+        let loaded = (try? ZiguEngine.loadBundledDefault(learningStore: store))
+            ?? ZiguEngine(
+                dataset: WubiSchemaDataset(schemaName: "98版五笔", version: "empty", entries: []),
+                learningStore: store
+            )
         self.engine = loaded
         self.animationLabModel = SplitAnimationLabModel(entries: loaded.allEntries)
     }
@@ -60,23 +70,64 @@ final class SandboxViewModel: ObservableObject {
         showAnimationLab = true
     }
 
+    func openZoneWarmup() {
+        warmupModel.reset()
+        showZoneWarmup = true
+    }
+
+    func openBlindQuiz() {
+        blindQuizModel.start(history: engine.learningHistory, catalog: engine.teachingCatalog)
+        showBlindQuiz = true
+    }
+
+    func openWubiMap() {
+        engine.recordMapOpenedAsAid()
+        showWubiMap = true
+    }
+
     func clearAll() {
         committedText = ""
-        engine.handleEscape()
+        engine.cancelComposition()
+        stopHintTimer()
     }
 
     func injectSample(_ pinyin: String) {
-        engine.handleEscape()
-        engine.handleEscape()
+        engine.cancelComposition()
         for ch in pinyin {
             engine.handleLetter(ch)
         }
+        syncHintTimer()
     }
 
     func installKeyMonitor() {
         removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
+
+            if self.showZoneWarmup {
+                if event.keyCode == 53 {
+                    self.showZoneWarmup = false
+                    return nil
+                }
+                if let chars = event.charactersIgnoringModifiers, chars.count == 1, let ch = chars.first, ch.isASCII && ch.isLetter {
+                    self.warmupModel.handleKey(ch)
+                    return nil
+                }
+                return event
+            }
+
+            if self.showBlindQuiz {
+                if event.keyCode == 53 {
+                    self.showBlindQuiz = false
+                    return nil
+                }
+                if !self.blindQuizModel.isFinished,
+                   let chars = event.charactersIgnoringModifiers, chars.count == 1, let ch = chars.first, ch.isASCII && ch.isLetter {
+                    self.blindQuizModel.submitKey(ch)
+                    return nil
+                }
+                return event
+            }
 
             if self.showWubiMap {
                 if event.keyCode == 53 {
@@ -88,10 +139,10 @@ final class SandboxViewModel: ObservableObject {
 
             if self.showAnimationLab {
                 switch event.keyCode {
-                case 53: // Esc
+                case 53:
                     self.showAnimationLab = false
                     return nil
-                case 49: // Space replays animation
+                case 49:
                     self.animationLabModel.replay()
                     return nil
                 default:
@@ -112,6 +163,7 @@ final class SandboxViewModel: ObservableObject {
     }
 
     func removeKeyMonitor() {
+        stopHintTimer()
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
             keyMonitor = nil
@@ -122,38 +174,79 @@ final class SandboxViewModel: ObservableObject {
         switch action {
         case .committed(let text, let practiced):
             committedText.append(text)
+            stopHintTimer()
             if practiced {
-                statusBanner = "漂亮！刚用 98 五笔亲手敲出了「\(text)」"
+                statusBanner = "已整句上屏「\(text)」— 练块证据已记入字根/词块双账本"
             } else {
-                statusBanner = "已上屏「\(text)」— 按 ↓ 可看拆字卡，按 Tab 可原地五笔跟打"
+                statusBanner = "已上屏「\(text)」— 按 Tab 可原地练一块，按 ↓ 可查字"
             }
         case .partialCommitted(let text):
             committedText.append(text)
             statusBanner = "已分段上屏「\(text)」，继续选择剩余拼音"
-        case .updated, .ignored:
+        case .updated:
+            syncHintTimer()
+        case .ignored:
             break
         }
     }
 
+    private func syncHintTimer() {
+        guard case .chunkPractice = engine.mode else {
+            stopHintTimer()
+            return
+        }
+        guard hintTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            guard case .chunkPractice(let session) = self.engine.mode else {
+                self.stopHintTimer()
+                return
+            }
+            _ = self.engine.tickHintElapsed(
+                sessionID: session.sessionID,
+                slotIndex: session.cursor,
+                revision: session.slotRevision
+            )
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hintTimer = timer
+    }
+
+    private func stopHintTimer() {
+        hintTimer?.invalidate()
+        hintTimer = nil
+    }
+
     private func handleKeyEvent(_ event: NSEvent) -> Bool {
+        let isChunkPractice: Bool = {
+            if case .chunkPractice = engine.mode { return true }
+            return false
+        }()
+
         switch event.keyCode {
-        case 48: // Tab: toggle inline practice (auto-expands breakdown card)
+        case 48: // Tab: 整句练块 / 单字跟打
             let action = engine.togglePracticeMode()
             if action != .ignored {
-                if case .wubiPractice(let target, _, _) = engine.mode {
-                    statusBanner = "已进入「\(target.char)」原地跟打：照着下方拆字卡敲出 \(target.wubiFull.uppercased())"
+                syncHintTimer()
+                if case .chunkPractice(let session) = engine.mode {
+                    statusBanner = "正在练块「\(session.plan.chunkText)」：完成或按空格均完整上屏原句，按 ↓ 逐层提示"
+                } else if case .wubiPractice(let target, _, _) = engine.mode {
+                    statusBanner = "正在跟打单字「\(target.char)」"
                 } else {
-                    statusBanner = "已回到拼音伴随模式"
+                    statusBanner = "已回到拼音浏览模式"
                 }
                 return true
             }
             return false
 
         case 53: // Esc
-            return engine.handleEscape() != .ignored
+            let action = engine.handleEscape()
+            syncHintTimer()
+            return action != .ignored
 
         case 51: // Backspace
             if engine.handleBackspace() != .ignored {
+                syncHintTimer()
                 return true
             }
             if !committedText.isEmpty {
@@ -162,39 +255,42 @@ final class SandboxViewModel: ObservableObject {
             }
             return false
 
-        case 123: // Left Arrow: previous horizontal candidate
+        case 123: // Left Arrow
+            guard !isChunkPractice else { return true }
             return engine.moveSelection(delta: -1) != .ignored
 
-        case 124: // Right Arrow: next horizontal candidate
+        case 124: // Right Arrow
+            guard !isChunkPractice else { return true }
             return engine.moveSelection(delta: 1) != .ignored
 
-        case 125: // Down Arrow: expand breakdown card
-            return engine.setCardExpanded(true) != .ignored
+        case 125: // Down Arrow: 练块时为当前格升一级提示；浏览态展开查字卡
+            let action = isChunkPractice ? engine.requestHintStep() : engine.setCardExpanded(true)
+            return action != .ignored
 
-        case 126: // Up Arrow: collapse breakdown card
-            return engine.setCardExpanded(false) != .ignored
+        case 126: // Up Arrow: 退出练块 / 收起查字卡
+            let action = engine.setCardExpanded(false)
+            syncHintTimer()
+            return action != .ignored
 
-        case 44: // '/' or '?' toggles breakdown card
-            if !engine.candidateItems.isEmpty {
-                return engine.toggleCardExpanded() != .ignored
-            }
-            return false
+        case 44: // '/' or '?'
+            guard !isChunkPractice, !engine.candidateItems.isEmpty else { return isChunkPractice }
+            return engine.toggleCardExpanded() != .ignored
 
-        case 24: // '=' replays inline breakdown animation
-            if !engine.buffer.isEmpty, engine.isCardExpanded {
+        case 24: // '=' replays inline breakdown animation (non-chunkPractice only)
+            if !isChunkPractice, !engine.buffer.isEmpty, engine.isCardExpanded {
                 engine.replayBreakdownAnimation()
                 return true
             }
             return false
 
         case 33: // '[' previous char in phrase
-            if engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true {
+            if !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true {
                 return engine.moveFocusedChar(delta: -1) != .ignored
             }
             return false
 
         case 30: // ']' next char in phrase
-            if engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true {
+            if !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true {
                 return engine.moveFocusedChar(delta: 1) != .ignored
             }
             return false
@@ -218,9 +314,9 @@ final class SandboxViewModel: ObservableObject {
                 handleAction(engine.handleLetter(ch))
                 return true
             }
-            if let digit = Int(String(ch)), digit >= 1, digit <= 7, !engine.candidates.isEmpty {
+            if let digit = Int(String(ch)), digit >= 1, digit <= 7, !engine.candidateItems.isEmpty {
                 if case .pinyin = engine.mode {
-                    handleAction(engine.commitCandidate(at: digit - 1))
+                    handleAction(engine.commitCandidateOnCurrentPage(at: digit - 1))
                     return true
                 }
             }
@@ -246,7 +342,7 @@ struct SandboxContentView: View {
                         viewModel.handleAction(engine.commitCandidate(at: index))
                     },
                     onOpenMap: {
-                        viewModel.showWubiMap = true
+                        viewModel.openWubiMap()
                     }
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -268,6 +364,16 @@ struct SandboxContentView: View {
                 viewModel.showAnimationLab = false
             }
         }
+        .sheet(isPresented: $viewModel.showZoneWarmup) {
+            ZoneWarmupView(model: viewModel.warmupModel) {
+                viewModel.showZoneWarmup = false
+            }
+        }
+        .sheet(isPresented: $viewModel.showBlindQuiz) {
+            BlindQuizView(model: viewModel.blindQuizModel) {
+                viewModel.showBlindQuiz = false
+            }
+        }
         .onAppear { viewModel.installKeyMonitor() }
         .onDisappear { viewModel.removeKeyMonitor() }
     }
@@ -278,31 +384,37 @@ struct SandboxContentView: View {
                 HStack(spacing: 8) {
                     Text("字骨 · Zigu")
                         .font(.system(size: 19, weight: .bold))
-                    Text("v0.3 动效实验")
+                    Text("v1.0 冷启动练块")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Color.accentColor.opacity(0.12)))
                 }
-                Text("默认紧凑不挡视线，按 ↓ 或 Tab 展开拆字卡，点右侧体验 3 种拆字落键动效")
+                Text("一句最多练一块，一块只独立想一键；练完或按空格均完整上屏整句")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
             Spacer()
 
-            Toggle("易忘字自动展开", isOn: $engine.autoExpandTricky)
+            Toggle("冷启动防泄题", isOn: $engine.guidedColdStartEnabled)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 11.5))
 
-            Button("拆字动效实验室") {
-                viewModel.openAnimationLab(for: engine.highlightedEntry?.char)
+            Button("2 分钟热身") {
+                viewModel.openZoneWarmup()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
 
-            Button("2 分钟地图") {
-                viewModel.showWubiMap = true
+            Button("Day 14 盲测") {
+                viewModel.openBlindQuiz()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Button("五区地图") {
+                viewModel.openWubiMap()
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -318,7 +430,7 @@ struct SandboxContentView: View {
     private var quickSampleBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Text("试打：")
+                Text("试打整句：")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
 
@@ -335,12 +447,12 @@ struct SandboxContentView: View {
 
     private var editorSurface: some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? "直接敲拼音试试（普通字保持紧凑，按 ↓ 看拆字卡，易忘字自动展开）…" : viewModel.committedText)
+            Text(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? "直接敲一句拼音（如 jintiantianqizhenhao），按 Tab 练一块、按 Space 整句上屏…" : viewModel.committedText)
                 .font(.system(size: 19))
                 .foregroundStyle(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? Color.secondary.opacity(0.5) : Color.primary)
 
             if !engine.buffer.isEmpty {
-                Text(engine.buffer)
+                Text(engine.formattedPreedit)
                     .font(.system(size: 19, weight: .medium, design: .monospaced))
                     .underline(true, color: .accentColor)
                     .foregroundStyle(Color.accentColor)
@@ -364,15 +476,18 @@ struct SandboxContentView: View {
     }
 
     private var footerStatus: some View {
-        HStack {
+        let taughtCount = engine.learningHistory.radicals.values.filter(\.isTaught).count
+        let hits = engine.learningHistory.independentHits
+        let opps = engine.learningHistory.totalOpportunities
+
+        return HStack {
             Text(viewModel.statusBanner)
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
             Spacer()
-            let practicedTotal = engine.mastery.values.reduce(0) { $0 + $1.practicedCount }
-            Text("本次已跟打掌握：\(practicedTotal) 次")
+            Text("已学核心根：\(taughtCount)/10 · 独立迁移命中：\(hits)/\(opps)")
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(practicedTotal > 0 ? .green : .secondary)
+                .foregroundStyle(hits > 0 ? .green : .secondary)
         }
     }
 }
