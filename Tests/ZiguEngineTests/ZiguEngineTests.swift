@@ -47,7 +47,7 @@ func inlineWubiPracticeLifecycleCommitsAndTracksMastery() throws {
 
     #expect(engine.togglePracticeMode() == .updated)
     #expect(engine.isCardExpanded == true)
-    guard case .wubiPractice(let target, let typed, _) = engine.mode else {
+    guard case .wubiPractice(_, let target, let typed, _) = engine.mode else {
         Issue.record("Expected wubiPractice mode")
         return
     }
@@ -56,7 +56,7 @@ func inlineWubiPracticeLifecycleCommitsAndTracksMastery() throws {
 
     // 敲错键不推进进度，并记录错误按键提示
     #expect(engine.handleLetter("a") == .updated)
-    if case .wubiPractice(_, let afterWrong, let mismatch) = engine.mode {
+    if case .wubiPractice(_, _, let afterWrong, let mismatch) = engine.mode {
         #expect(afterWrong == "")
         #expect(mismatch == "A")
     } else {
@@ -156,7 +156,7 @@ func breakdownMotionTriggersOnExpandSwitchAndReplay() throws {
     // 跟打中途按 = 或点大字仍可重播，且不丢失已敲进度
     engine.replayBreakdownAnimation()
     #expect(engine.breakdownMotionStart > .distantPast)
-    if case .wubiPractice(_, let typed, _) = engine.mode {
+    if case .wubiPractice(_, _, let typed, _) = engine.mode {
         #expect(typed == "j")
     } else {
         Issue.record("Expected to remain in wubiPractice with typed progress preserved")
@@ -723,5 +723,84 @@ func singleColumnBreakdownHelpersAndTaRootFix() throws {
     #expect(men?.steps.map(\.root) == ["亻", "门", "识别码"])
 
     let verifiedCount = engine.allEntries.filter(\.isVerified).count
-    #expect(verifiedCount >= 3_400)
+    #expect(verifiedCount >= 3_300)
+}
+
+@Test("P0 回归：单字跟打保留剩余拼音缓冲、识别码与键名字门控、多音字与 nv/lv 补齐、今=WYN")
+func p0PracticePreservesRemainingBufferAndVerifiedDataGate() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+
+    // 1. 单字跟打完成与跳过均不得吞掉剩余拼音（nihao -> 选「你」-> 跟打 -> 保留 hao）
+    for ch in "nihao" { engine.handleLetter(ch) }
+    guard let niIdx = engine.candidateItems.firstIndex(where: { $0.text == "你" && $0.consumedInputLength == 2 }) else {
+        Issue.record("Expected partial single-char candidate 「你」 for nihao")
+        return
+    }
+    engine.moveSelection(delta: niIdx)
+    #expect(engine.selectedCandidateItem?.text == "你")
+    #expect(engine.togglePracticeMode() == .updated)
+    // 跳过提交
+    #expect(engine.commitSelected() == .partialCommitted(text: "你"))
+    #expect(engine.buffer == "hao")
+    #expect(engine.mode == .pinyin)
+
+    // 再次验证打完四码后同样保留剩余拼音
+    engine.cancelComposition()
+    for ch in "nihao" { engine.handleLetter(ch) }
+    guard let niIdx2 = engine.candidateItems.firstIndex(where: { $0.text == "你" && $0.consumedInputLength == 2 }) else {
+        Issue.record("Expected partial single-char candidate 「你」 for nihao")
+        return
+    }
+    engine.moveSelection(delta: niIdx2)
+    #expect(engine.togglePracticeMode() == .updated)
+    let niCode = engine.entry(for: "你")!.wubiFull
+    for (idx, ch) in niCode.enumerated() {
+        let action = engine.handleLetter(ch)
+        if idx == niCode.count - 1 {
+            #expect(action == .partialCommitted(text: "你"))
+        } else {
+            #expect(action == .updated)
+        }
+    }
+    #expect(engine.buffer == "hao")
+    #expect(engine.mode == .pinyin)
+
+    // 2. 全局不变量：任何字的非末位步骤不得标为识别码，且未核对字不得有任何识别码标记
+    for entry in engine.allEntries {
+        if !entry.isVerified {
+            let hasRec = entry.steps.contains { $0.isRecognitionCode }
+            #expect(!hasRec)
+        } else {
+            let recIndices = entry.steps.enumerated().compactMap { $0.element.isRecognitionCode ? $0.offset : nil }
+            #expect(recIndices.count <= 1)
+            if let only = recIndices.first {
+                #expect(only == entry.steps.count - 1)
+            }
+        }
+    }
+    // 异常识别码行被拒收降级为未核对
+    for badChar in ["神", "被", "即", "既", "视", "久", "礼", "独"] {
+        #expect(engine.entry(for: badChar)?.isVerified == false)
+    }
+
+    // 3. 键名字「之」四连 PPPP 展示「之」而非「宀·宀·宀·宀」
+    let zhi = engine.entry(for: "之")
+    #expect(zhi?.isVerified == true)
+    #expect(zhi?.wubiFull == "pppp")
+    #expect(zhi?.steps.map(\.root) == ["之", "之", "之", "之"])
+    #expect(zhi?.ruleSummary.contains("键名字") == true)
+
+    // 4. 多音字合并保留全量读音（「会」保留 kuai）
+    #expect(engine.entry(for: "会")?.pinyin.contains("kuai") == true)
+    #expect(engine.lookupCandidates(query: "kuai").contains(where: { $0.text == "会" }))
+
+    // 5. nv / lv 补齐 ü 读音
+    #expect(engine.lookupCandidates(query: "nv").contains(where: { $0.text == "女" }))
+    #expect(engine.lookupCandidates(query: "lv").contains(where: { $0.text == "绿" }))
+
+    // 6. ExplorerCatalog 中「今」编码已修正为 WYN
+    let jinSample = ExplorerCatalog.lessons
+        .flatMap(\.samples)
+        .first(where: { $0.char == "今" })
+    #expect(jinSample?.code == "WYN")
 }

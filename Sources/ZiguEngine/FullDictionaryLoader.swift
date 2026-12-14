@@ -12,6 +12,24 @@ public enum FullDictionaryLoader {
         "N": "乙/心", "B": "子/耳", "V": "女/刀", "C": "又/马", "X": "纟/弓"
     ]
 
+    /// 98 五笔 25 个键名字（四连同键，拆解步骤应展示字本身而非普通码元重复）。
+    private static let keyNameChars: Set<String> = [
+        "王", "土", "大", "木", "工", "目", "日", "口", "田", "山",
+        "禾", "白", "月", "人", "金", "言", "立", "水", "火", "之",
+        "已", "子", "女", "又", "纟"
+    ]
+
+    /// 标准 ü 韵母在全量 TSV 中常写作 u（如 nu/lu），补齐键盘常用的 nv/lv/nve/lve 映射以与词组库对齐。
+    private static let vPinyinAliases: [String: String] = [
+        "女": "nv", "钕": "nv", "恧": "nv", "衄": "nv",
+        "绿": "lv", "旅": "lv", "律": "lv", "虑": "lv", "滤": "lv",
+        "率": "lv", "铝": "lv", "履": "lv", "屡": "lv", "缕": "lv",
+        "氯": "lv", "驴": "lv", "吕": "lv", "侣": "lv", "闾": "lv",
+        "榈": "lv", "捋": "lv", "葎": "lv",
+        "虐": "nve", "疟": "nve",
+        "略": "lve", "掠": "lve", "锊": "lve"
+    ]
+
     public static func loadBundledTSV() -> [CharacterEntry] {
         guard let url = Bundle.module.url(forResource: "wubi98_full", withExtension: "tsv"),
               let content = try? String(contentsOf: url, encoding: .utf8) else {
@@ -43,6 +61,13 @@ public enum FullDictionaryLoader {
             let roots = cols[2].split(separator: " ").map(String.init)
             let summary = cols[3].trimmingCharacters(in: .whitespaces)
             guard !char.isEmpty, !wubiFull.isEmpty, roots.count == wubiFull.count else { continue }
+            // 识别码只能出现在末位且最多一个；异常行直接拒收，回退为未核对字。
+            let recognitionIndices = roots.enumerated().compactMap { idx, root in
+                (root == "识" || root == "识别码") ? idx : nil
+            }
+            if recognitionIndices.count > 1 || recognitionIndices.contains(where: { $0 != roots.count - 1 }) {
+                continue
+            }
             result[char] = VerifiedCommonOverride(wubiFull: wubiFull, roots: roots, ruleSummary: summary)
         }
         return result
@@ -64,10 +89,13 @@ public enum FullDictionaryLoader {
             guard cols.count >= 3 else { continue }
 
             let char = cols[0].trimmingCharacters(in: .whitespaces)
-            let pinyins = cols[1]
+            var pinyins = cols[1]
                 .split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
                 .filter { !$0.isEmpty }
+            if let alias = vPinyinAliases[char], !pinyins.contains(alias) {
+                pinyins.append(alias)
+            }
             let wubiFull = cols[2].trimmingCharacters(in: .whitespaces).lowercased()
             let wubiShort: String? = cols.count >= 4 && !cols[3].isEmpty ? cols[3].lowercased() : nil
             let rootsRaw: [String] = cols.count >= 5 && !cols[4].isEmpty
@@ -76,8 +104,24 @@ public enum FullDictionaryLoader {
 
             guard !char.isEmpty, !pinyins.isEmpty, !wubiFull.isEmpty else { continue }
 
-            if let verified = verifiedOverrides[char], verified.wubiFull == wubiFull {
-                let steps = buildSteps(wubiFull: wubiFull, rootsRaw: verified.roots)
+            if keyNameChars.contains(char), wubiFull.count == 4, Set(wubiFull).count == 1 {
+                let key = String(wubiFull.prefix(1)).uppercased()
+                let steps = (0..<4).map { _ in WubiKeyStep(key: key, root: char, isRecognitionCode: false) }
+                entries.append(
+                    CharacterEntry(
+                        char: char,
+                        pinyin: pinyins,
+                        wubiFull: wubiFull,
+                        wubiShort: wubiShort,
+                        steps: steps,
+                        skipped: [],
+                        ruleSummary: "键名字「\(char)」：四连按 \(key)。",
+                        tag: nil,
+                        isVerified: true
+                    )
+                )
+            } else if let verified = verifiedOverrides[char], verified.wubiFull == wubiFull {
+                let steps = buildSteps(wubiFull: wubiFull, rootsRaw: verified.roots, isVerified: true)
                 entries.append(
                     CharacterEntry(
                         char: char,
@@ -92,7 +136,7 @@ public enum FullDictionaryLoader {
                     )
                 )
             } else {
-                let steps = buildSteps(wubiFull: wubiFull, rootsRaw: rootsRaw)
+                let steps = buildSteps(wubiFull: wubiFull, rootsRaw: rootsRaw, isVerified: false)
                 let summary = buildSummary(wubiFull: wubiFull, wubiShort: wubiShort, steps: steps)
                 entries.append(
                     CharacterEntry(
@@ -112,15 +156,48 @@ public enum FullDictionaryLoader {
         return entries
     }
 
-    /// 合并精选词库与全量 TSV 词库：同字保留精选词库的高质量解释与跳过部件标注。
+    /// 合并精选词库与全量 TSV 词库：同字保留精选词库的高质量解释与跳过部件标注，同时并入全量词库的多音字读音。
     public static func merge(curated: [CharacterEntry], full: [CharacterEntry]) -> [CharacterEntry] {
+        var fullPinyinsByChar: [String: [String]] = [:]
+        fullPinyinsByChar.reserveCapacity(full.count)
+        for entry in full {
+            if fullPinyinsByChar[entry.char] == nil {
+                fullPinyinsByChar[entry.char] = entry.pinyin
+            }
+        }
+
         var seen = Set<String>()
         var merged: [CharacterEntry] = []
         merged.reserveCapacity(curated.count + full.count)
 
         for entry in curated {
             if seen.insert(entry.char).inserted {
-                merged.append(entry)
+                var combinedPinyin = entry.pinyin
+                if let extra = fullPinyinsByChar[entry.char] {
+                    for py in extra where !combinedPinyin.contains(py) {
+                        combinedPinyin.append(py)
+                    }
+                }
+                if let alias = vPinyinAliases[entry.char], !combinedPinyin.contains(alias) {
+                    combinedPinyin.append(alias)
+                }
+                if combinedPinyin != entry.pinyin {
+                    merged.append(
+                        CharacterEntry(
+                            char: entry.char,
+                            pinyin: combinedPinyin,
+                            wubiFull: entry.wubiFull,
+                            wubiShort: entry.wubiShort,
+                            steps: entry.steps,
+                            skipped: entry.skipped,
+                            ruleSummary: entry.ruleSummary,
+                            tag: entry.tag,
+                            isVerified: entry.isVerified
+                        )
+                    )
+                } else {
+                    merged.append(entry)
+                }
             }
         }
         for entry in full {
@@ -131,19 +208,21 @@ public enum FullDictionaryLoader {
         return merged
     }
 
-    private static func buildSteps(wubiFull: String, rootsRaw: [String]) -> [WubiKeyStep] {
+    private static func buildSteps(wubiFull: String, rootsRaw: [String], isVerified: Bool) -> [WubiKeyStep] {
         let chars = Array(wubiFull.uppercased())
         return chars.enumerated().map { idx, ch in
             let key = String(ch)
             let providedRoot = idx < rootsRaw.count ? rootsRaw[idx] : nil
-            let isRecognition = (providedRoot == "识" || providedRoot == "识别码")
-            let rootLabel = isRecognition
+            let rawIsRecognition = (providedRoot == "识" || providedRoot == "识别码")
+            guard isVerified else {
+                let label = rawIsRecognition ? (defaultKeyRoot98[key] ?? key) : (providedRoot ?? defaultKeyRoot98[key] ?? key)
+                return WubiKeyStep(key: key, root: label, isRecognitionCode: false, note: nil)
+            }
+            let rootLabel = rawIsRecognition
                 ? "识别码"
                 : (providedRoot ?? defaultKeyRoot98[key] ?? key)
-            let note: String? = isRecognition
-                ? "末笔识别码"
-                : nil
-            return WubiKeyStep(key: key, root: rootLabel, isRecognitionCode: isRecognition, note: note)
+            let note: String? = rawIsRecognition ? "末笔识别码" : nil
+            return WubiKeyStep(key: key, root: rootLabel, isRecognitionCode: rawIsRecognition, note: note)
         }
     }
 

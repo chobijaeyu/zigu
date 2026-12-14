@@ -249,7 +249,7 @@ public enum InputScheme: String, Codable, CaseIterable, Sendable {
 /// 当前输入会话模式：日常候选浏览 / 单字原地五笔跟打 / 整句练块模式。
 public enum InputMode: Equatable, Sendable {
     case pinyin
-    case wubiPractice(target: CharacterEntry, typed: String, lastMismatch: String?)
+    case wubiPractice(item: CandidateItem, target: CharacterEntry, typed: String, lastMismatch: String?)
     case chunkPractice(ChunkSession)
 }
 
