@@ -4,16 +4,16 @@ import ZiguEngine
 import ZiguUI
 
 /// 无焦点悬浮候选窗控制器（NSPanel + SwiftUI CandidatePanelView）。
-/// 不抢占当前输入应用焦点，自动贴合系统光标下方并在接近屏幕边缘时智能翻转。
+/// 解决首次按键时 SwiftUI 异步排版导致 fittingSize 滞后一帧、浮窗贴底被截断的问题。
 final class CandidateWindowController {
     private let panel: NSPanel
     private let hostingView: NSHostingView<CandidatePanelView>
     private let engine: ZiguEngine
-    private var onSelectCandidate: (Int) -> Void
+    private var lastAnchorRect: NSRect = .zero
+    private var layoutEpoch: UInt64 = 0
 
     init(engine: ZiguEngine, onSelectCandidate: @escaping (Int) -> Void) {
         self.engine = engine
-        self.onSelectCandidate = onSelectCandidate
 
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 64),
@@ -34,6 +34,7 @@ final class CandidateWindowController {
             onSelectCandidate: onSelectCandidate
         )
         let hostingView = NSHostingView(rootView: rootView)
+        hostingView.sizingOptions = [.intrinsicContentSize]
         hostingView.translatesAutoresizingMaskIntoConstraints = false
         panel.contentView = hostingView
 
@@ -47,34 +48,64 @@ final class CandidateWindowController {
             return
         }
 
-        // 先让 SwiftUI 重新计算紧凑态或展开态的真实内容尺寸
+        lastAnchorRect = anchorRect
+        layoutEpoch &+= 1
+        let expectedEpoch = layoutEpoch
+
+        // 1. 立即同步强制刷新一轮排版并定位（消除大部分延迟）
+        applyFrame(anchorRect: anchorRect)
+        panel.orderFrontRegardless()
+
+        // 2. 在下一帧 RunLoop 再次测量并校准（捕获 SwiftUI @Published 异步更新后的真实最终尺寸）
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.layoutEpoch == expectedEpoch, !self.engine.buffer.isEmpty else { return }
+            self.applyFrame(anchorRect: self.lastAnchorRect)
+        }
+    }
+
+    func hide() {
+        layoutEpoch &+= 1
+        panel.orderOut(nil)
+    }
+
+    private func applyFrame(anchorRect: NSRect) {
         hostingView.invalidateIntrinsicContentSize()
-        let fittingSize = hostingView.fittingSize
-        let width = max(240, fittingSize.width)
-        let height = max(54, fittingSize.height)
+        hostingView.layoutSubtreeIfNeeded()
+
+        let intrinsic = hostingView.intrinsicContentSize
+        let fitting = hostingView.fittingSize
+        let measuredWidth = (intrinsic.width > 0 && intrinsic.width.isFinite) ? intrinsic.width : fitting.width
+        let measuredHeight = (intrinsic.height > 0 && intrinsic.height.isFinite) ? intrinsic.height : fitting.height
+
+        let width = max(240, ceil(measuredWidth))
+        let height = max(56, ceil(measuredHeight))
 
         let screen = NSScreen.screens.first(where: { $0.frame.contains(anchorRect.origin) }) ?? NSScreen.main
         let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
         let margin: CGFloat = 6
+        let padding: CGFloat = 10
+
         var originX = anchorRect.minX
         var originY = anchorRect.minY - height - margin
 
-        // 若下方空间不足，自动翻转到光标上方
-        if originY < visibleFrame.minY + 8 {
-            originY = anchorRect.maxY + margin
+        // 若下方空间不足以完整显示，立刻翻转到光标上方
+        if originY < visibleFrame.minY + padding {
+            let aboveY = anchorRect.maxY + margin
+            if aboveY + height <= visibleFrame.maxY - padding {
+                originY = aboveY
+            } else {
+                // 极端情况下（比如窗口极高或光标靠近屏幕上下边缘），强行钳制在屏幕可见区内
+                originY = max(visibleFrame.minY + padding, min(visibleFrame.maxY - height - padding, originY))
+            }
         }
-        // 水平方向防溢出屏幕右边缘
-        if originX + width > visibleFrame.maxX - 8 {
-            originX = max(visibleFrame.minX + 8, visibleFrame.maxX - width - 8)
+
+        // 水平方向防溢出屏幕左右边缘
+        if originX + width > visibleFrame.maxX - padding {
+            originX = visibleFrame.maxX - width - padding
         }
-        originX = max(visibleFrame.minX + 8, originX)
+        originX = max(visibleFrame.minX + padding, originX)
 
         panel.setFrame(NSRect(x: originX, y: originY, width: width, height: height), display: true)
-        panel.orderFrontRegardless()
-    }
-
-    func hide() {
-        panel.orderOut(nil)
     }
 }
