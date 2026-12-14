@@ -56,7 +56,8 @@ public enum FullDictionaryLoader {
                     steps: steps,
                     skipped: [],
                     ruleSummary: summary,
-                    tag: nil
+                    tag: nil,
+                    isVerified: false
                 )
             )
         }
@@ -99,10 +100,10 @@ public enum FullDictionaryLoader {
     }
 
     private static func buildSummary(wubiFull: String, wubiShort: String?, steps: [WubiKeyStep]) -> String {
-        let joined = steps.map { "\($0.key)(\($0.isRecognitionCode ? "识" : $0.root))" }.joined(separator: " + ")
+        let code = wubiFull.uppercased()
         if let short = wubiShort, short != wubiFull {
-            return "98 拆码：\(joined)，日常可打简码 \(short.uppercased())。"
+            return "98 编码：\(code)，单字简码 \(short.uppercased())（逐码部件待审核）。"
         }
-        return "98 拆码：\(joined)。"
+        return "98 编码：\(code)（逐码部件待审核）。"
     }
 }

@@ -542,41 +542,117 @@ func wrongKeyDiagnosisTimedAidAndStorePersistence() throws {
     #expect(reloaded.completeCommitCount == 1)
 }
 
-@Test("透明原理解释模式：25 键原理完备、任意多字词均可练块并展示同区 5 键对照")
-func transparentGuidanceExplainsSplitAndZoneContrastForAllWords() throws {
+@Test("v1.2 诚实数据契约：我=TRNY、我们=TRWU(门U非立)、未审核字绝不伪造部件、冲突字不调度")
+func v12TruthfulEvidenceAnd98GoldenFacts() throws {
     #expect(WubiKeyGuide98.allKeys.count == 25)
     #expect(WubiKeyGuide98.zoneContrastStrip(highlighting: "S") == "一G · 土F · 大D · [木S] · 工A")
     #expect(WubiKeyGuide98.zoneContrastStrip(highlighting: "W") == "禾T · 白R · 月E · [人W] · 金Q")
 
+    // 98 五笔易混键位归属核对（避免 86 版混入）
+    #expect(WubiKeyGuide98.rationale(for: "E")?.familyLabel.contains("力") == true)
+    #expect(WubiKeyGuide98.rationale(for: "O")?.familyLabel.contains("广") == true)
+    #expect(WubiKeyGuide98.rationale(for: "B")?.familyLabel.contains("乃") == true)
+    #expect(WubiKeyGuide98.rationale(for: "E")?.familyLabel.contains("臼") == true)
+
     let engine = try ZiguEngine.loadBundledDefault()
     #expect(engine.transparentGuidanceMode == true)
 
-    // 1. 非 10 根词汇「木头」同样生成练块计划，且直接给出拆字原理与横区 5 键对照
-    for ch in "mutou" { engine.handleLetter(ch) }
-    #expect(engine.selectedCandidateItem?.text == "木头")
-    #expect(engine.recommendedChunkPlan?.chunkText == "木头")
+    // 1. 「我」98 全码必须是 TRNY、一级简码 Q；不再在 divergentChars 黑名单中
+    let wo = engine.entry(for: "我")
+    #expect(wo?.wubiFull == "trny")
+    #expect(wo?.wubiShort == "q")
+    #expect(!engine.teachingCatalog.divergentChars.contains("我"))
+
+    // 2. 「我们」：词码 TRWU，第 4 槽「们@1」必须是 .verified(rootGlyph: "门")，绝不是键名「立」
+    for ch in "women" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "我们")
+    #expect(engine.recommendedChunkPlan?.chunkCode == "trwu")
+    let womenSlots = engine.recommendedChunkPlan?.slots ?? []
+    #expect(womenSlots.count == 4)
+    #expect(womenSlots[0].evidence.verifiedRootGlyph == "丿")
+    #expect(womenSlots[1].evidence.verifiedRootGlyph == "扌")
+    #expect(womenSlots[2].evidence.verifiedRootGlyph == "亻")
+    #expect(womenSlots[3].evidence.verifiedRootGlyph == "门")
+    #expect(womenSlots[3].rootGlyph != "立")
+
+    // 3. 问@0=门、他@1=也、立@0=立
+    #expect(engine.teachingCatalog.slotEntry(char: "问", stepOffset: 0, expectedKey: "U")?.rootGlyph == "门")
+    #expect(engine.teachingCatalog.slotEntry(char: "他", stepOffset: 1, expectedKey: "B")?.rootGlyph == "也")
+    #expect(engine.teachingCatalog.slotEntry(char: "立", stepOffset: 0, expectedKey: "U")?.rootGlyph == "立")
+
+    // 4. 练块减法交互：默认隐藏迷你键盘且不输出 5 键对照条；按 ↓ 展开键盘，再按 ↓ 收起
     #expect(engine.togglePracticeMode() == .updated)
+    let presWo = engine.currentHintPresentation
+    #expect(presWo?.aidLevel == .key)
+    #expect(presWo?.revealedKey == "T")
+    #expect(presWo?.zoneContrast == nil)
+    #expect(presWo?.keyboardCue == .hidden)
 
-    let presMu = engine.currentHintPresentation
-    #expect(presMu?.aidLevel == .key)
-    #expect(presMu?.revealedKey == "S")
-    #expect(presMu?.headline.contains("二字词各取前2码") == true)
-    #expect(presMu?.subline?.contains("木") == true)
-    #expect(presMu?.zoneContrast == "一G · 土F · 大D · [木S] · 工A")
+    #expect(engine.requestHintStep() == .updated)
+    if case .key(let key, _, _) = engine.currentHintPresentation?.keyboardCue {
+        #expect(key == "T")
+    } else {
+        Issue.record("Expected keyboardCue .key(\"T\") after pressing ↓")
+    }
+    #expect(engine.requestHintStep() == .updated)
+    #expect(engine.currentHintPresentation?.keyboardCue == .hidden)
 
-    // 退出回到浏览并测试三字词「输入法」也能无缝练块并整句提交
+    // 5. 未审核普通词（如「桌子」）：所有槽位必须是 .codeOnly，绝不伪造部件名，且场景 A 不强行拼假事实
     engine.cancelComposition()
-    for ch in "shurufa" { engine.handleLetter(ch) }
-    #expect(engine.selectedCandidateItem?.text == "输入法")
-    #expect(engine.recommendedChunkPlan?.chunkText == "输入法")
-    #expect(engine.togglePracticeMode() == .updated)
-    let presShu = engine.currentHintPresentation
-    #expect(presShu?.aidLevel == .key)
-    #expect(presShu?.headline.contains("三字词取 1+1+2") == true)
-    #expect(presShu?.zoneContrast == "目H · 日J · 口K · [田L] · 山M")
+    for ch in "zhuozi" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "桌子")
+    if let plan = engine.recommendedChunkPlan {
+        let zhuoSlot0 = plan.slots[0]
+        #expect(zhuoSlot0.evidence == .codeOnly)
+        #expect(zhuoSlot0.rootGlyph == nil)
+        #expect(engine.togglePracticeMode() == .updated)
+        let presZhuo = engine.currentHintPresentation
+        #expect(presZhuo?.headline.contains("第1码取") == true)
+        #expect(presZhuo?.subline == nil)
+    }
 
-    #expect(engine.handleLetter("l") == .updated)
-    #expect(engine.handleLetter("t") == .updated)
-    #expect(engine.handleLetter("i") == .updated)
-    #expect(engine.handleLetter("f") == .committed(text: "输入法", practiced: true))
+    // 6. 冲突字（如「今年」含 divergent「年」）绝不被调度练块
+    engine.cancelComposition()
+    for ch in "jinnian" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "今年")
+    #expect(engine.recommendedChunkPlan == nil)
+}
+
+@Test("v1.2 跟打模式绝不把正确跟打误记为 misses 导致掌握度降级，且探索器与书签往返正常")
+func v12GuidedPracticeNeverDemotesAndExplorerBookmarksRoundTrip() throws {
+    let tempURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-bookmarks-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+
+    let bookmarkStore = ExplorerBookmarkStore(fileURL: tempURL)
+    let engine = try ZiguEngine.loadBundledDefault(bookmarkStore: bookmarkStore)
+    #expect(engine.transparentGuidanceMode == true)
+
+    // 连续 4 次准确跟打「今天」，字根「人」的 review.misses 必须恒为 0，绝不降级
+    for _ in 0..<4 {
+        for ch in "jintian" { engine.handleLetter(ch) }
+        #expect(engine.togglePracticeMode() == .updated)
+        #expect(engine.handleLetter("w") == .updated)
+        #expect(engine.handleLetter("y") == .updated)
+        #expect(engine.handleLetter("g") == .updated)
+        #expect(engine.handleLetter("d") == .committed(text: "今天", practiced: true))
+    }
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.isTaught == true)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.review.misses == 0)
+    #expect(engine.learningHistory.radicals["wb98.ren"]?.stage == .familiar)
+
+    // 探索器首批 7 组对照课 & 跨进程书签持久化往返
+    #expect(ExplorerCatalog.lessons.count == 7)
+    #expect(ExplorerCatalog.lesson(matching: "我")?.id == "wo-vs-zhao")
+    #expect(ExplorerCatalog.lesson(matching: "闻")?.id == "men-wen-jian")
+
+    #expect(engine.isBookmarked("我") == false)
+    engine.toggleBookmark(for: "我")
+    engine.toggleBookmark(for: "们")
+    #expect(engine.bookmarkedChars == ["们", "我"])
+
+    let reloadedEngine = try ZiguEngine.loadBundledDefault(bookmarkStore: bookmarkStore)
+    #expect(reloadedEngine.bookmarkedChars == ["们", "我"])
+    reloadedEngine.toggleBookmark(for: "们")
+    #expect(reloadedEngine.bookmarkedChars == ["我"])
 }

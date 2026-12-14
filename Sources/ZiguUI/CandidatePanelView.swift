@@ -1,9 +1,9 @@
 import SwiftUI
 import ZiguEngine
 
-/// macOS 原生风格横排候选条 + 下方按需展开的随行拆字卡 / 整句练块原理卡。
-/// - 默认透明伴随模式：多字候选直接展示可点选的词块编码与醒目 `Tab 跟打` 入口，按 Tab 展开两行原理解释 + 同区 5 键对照 + 五区地理键盘；
-/// - 盲打防泄题模式（关闭透明开关时）：浏览态隐藏拆字编码，按阶段渐进提示。
+/// macOS 原生风格横排候选条（v1.2 减法重构）：
+/// - 场景 A（正常打字）：保持清爽拼音节奏，最多在顶栏展示一条「已审核可信」的拆字事实（如 `们 亻 W · 门 U`）与轻量 `Tab 练` / `☆ 收藏` 入口，可一键关闭；
+/// - 场景 B（主动 Tab）：展开极简词块跟打卡，按 `↓` 才展开键位，Space 随时整句上屏。
 public struct CandidatePanelView: View {
     @ObservedObject public var engine: ZiguEngine
     public var onSelectCandidate: (Int) -> Void
@@ -53,7 +53,7 @@ public struct CandidatePanelView: View {
                 ChunkPracticeView(
                     session: session,
                     presentation: presentation,
-                    showZoneGeography: engine.transparentGuidanceMode,
+                    showZoneGeography: false,
                     onRequestHint: { engine.requestHintStep() }
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -86,7 +86,6 @@ public struct CandidatePanelView: View {
         .animation(.spring(response: 0.2, dampingFraction: 0.88), value: engine.isCardExpanded)
     }
 
-    /// 词组/整句展开时的逐字切换条：例如 `[输] 入 法`，点击或按 `[` / `]` 切换拆解对象。
     private func phraseCharPickerBar(item: CandidateItem) -> some View {
         HStack(spacing: 6) {
             Text("拆字聚焦")
@@ -144,7 +143,6 @@ public struct CandidatePanelView: View {
         .padding(.vertical, 6)
     }
 
-    /// 默认紧凑态：仿 macOS 原生横排候选条 + 模式徽章 + 词块编码与 Tab 入口 / 单字拆字胶囊。
     private var compactHorizontalBar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
@@ -175,9 +173,9 @@ public struct CandidatePanelView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(Color.accentColor))
-                } else if shouldShowBrowseChunkBar, let item = engine.selectedCandidateItem {
-                    browseChunkHintBar(item: item)
-                } else if let highlighted = engine.highlightedEntry {
+                } else if engine.showCompanionHint, shouldShowBrowseChunkBar, let item = engine.selectedCandidateItem {
+                    browseCompanionBar(item: item)
+                } else if engine.showCompanionHint, let highlighted = engine.highlightedEntry {
                     inlineRootCapsule(
                         for: highlighted,
                         showCharPrefix: engine.selectedCandidateItem?.isMultiChar == true
@@ -185,6 +183,20 @@ public struct CandidatePanelView: View {
                 }
 
                 Spacer(minLength: 8)
+
+                if activeChunkSession == nil, let highlighted = engine.highlightedEntry {
+                    let bookmarked = engine.isBookmarked(highlighted.char)
+                    Button {
+                        engine.toggleBookmark(for: highlighted.char)
+                    } label: {
+                        Image(systemName: bookmarked ? "bookmark.fill" : "bookmark")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(bookmarked ? Color.orange : .secondary)
+                            .frame(width: 20, height: 18)
+                    }
+                    .buttonStyle(.plain)
+                    .help("收藏「\(highlighted.char)」稍后在探索器查看原理")
+                }
 
                 if activeChunkSession == nil && !engine.candidateItems.isEmpty {
                     Button {
@@ -267,90 +279,41 @@ public struct CandidatePanelView: View {
         .padding(.vertical, 8)
     }
 
-    /// 浏览态词块条：透明模式直接展示各词块编码与醒目 Tab 跟打入口；盲打模式保持无答案极简入口。
+    /// 场景 A 极简伴随条：最多展示 1 条经审核的真实拆字事实 + 轻量 Tab 跟打入口，绝不堆砌未审核编码。
     @ViewBuilder
-    private func browseChunkHintBar(item: CandidateItem) -> some View {
-        let eligibleSpans = LearningPolicy.eligibleTwoCharSpans(in: item)
-        let chars = Array(item.text)
+    private func browseCompanionBar(item: CandidateItem) -> some View {
+        HStack(spacing: 6) {
+            if engine.transparentGuidanceMode, let fact = engine.verifiedBrowseFact(for: item) {
+                HStack(spacing: 4) {
+                    Text(fact.char)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.primary)
+                    Text(fact.summary)
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 1.5)
+                .background(
+                    Capsule().fill(Color.primary.opacity(0.05))
+                )
+            }
 
-        if let plan = engine.recommendedChunkPlan, !engine.isRecommendationSilenced {
-            HStack(spacing: 5) {
-                if engine.transparentGuidanceMode {
-                    ForEach(Array(eligibleSpans.prefix(3).enumerated()), id: \.offset) { _, span in
-                        let text = String(chars[span.range])
-                        let isChosen = (span == plan.span)
-                        let slice = Array(item.entries[span.range])
-                        let code = WubiPhraseCodec.encode(entries: slice)?.segments.joined(separator: "·")
-                        Button {
-                            engine.selectPracticeSpan(span)
-                        } label: {
-                            HStack(spacing: 3) {
-                                Text(text)
-                                    .font(.system(size: 10.5, weight: isChosen ? .semibold : .regular))
-                                if let code {
-                                    Text(code)
-                                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(isChosen ? Color.accentColor : .secondary)
-                                }
-                            }
-                            .foregroundStyle(isChosen ? Color.primary : .secondary)
-                            .padding(.horizontal, 5.5)
-                            .padding(.vertical, 1.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                                    .fill(isChosen ? Color.accentColor.opacity(0.11) : Color.primary.opacity(0.04))
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Button {
-                        _ = engine.togglePracticeMode()
-                    } label: {
-                        Text("Tab 跟打「\(plan.chunkText)」")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
-                            .background(
-                                Capsule().fill(Color.accentColor.opacity(0.13))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    if eligibleSpans.count > 1 {
-                        ForEach(Array(eligibleSpans.prefix(4).enumerated()), id: \.offset) { _, span in
-                            let text = String(chars[span.range])
-                            let isChosen = (span == plan.span)
-                            Button {
-                                engine.selectPracticeSpan(span)
-                            } label: {
-                                Text(text)
-                                    .font(.system(size: 10.5, weight: isChosen ? .semibold : .regular))
-                                    .foregroundStyle(isChosen ? Color.accentColor : .secondary)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1.5)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                            .fill(isChosen ? Color.accentColor.opacity(0.11) : Color.clear)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
+            if let plan = engine.recommendedChunkPlan, !engine.isRecommendationSilenced {
+                Button {
+                    _ = engine.togglePracticeMode()
+                } label: {
                     Text("Tab 练「\(plan.chunkText)」")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 1.5)
                         .background(
-                            Capsule().fill(Color.primary.opacity(0.055))
+                            Capsule().fill(Color.accentColor.opacity(0.11))
                         )
                 }
+                .buttonStyle(.plain)
             }
-        } else if engine.transparentGuidanceMode, let highlighted = engine.highlightedEntry {
-            inlineRootCapsule(for: highlighted, showCharPrefix: true)
         }
     }
 
@@ -391,7 +354,7 @@ public struct CandidatePanelView: View {
         )
     }
 
-    /// 紧凑态下不挡视线的单行彩色拆字胶囊
+    /// 单字伴随胶囊：未审核条目只展示编码（绝不展示未核对的代表字）。
     private func inlineRootCapsule(for entry: CharacterEntry, showCharPrefix: Bool) -> some View {
         HStack(spacing: 4) {
             if showCharPrefix {
@@ -403,19 +366,30 @@ public struct CandidatePanelView: View {
                     .foregroundStyle(.secondary.opacity(0.5))
             }
 
-            ForEach(Array(entry.steps.enumerated()), id: \.offset) { idx, step in
-                if idx > 0 {
-                    Text("·")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.secondary.opacity(0.5))
+            if entry.isVerified {
+                ForEach(Array(entry.steps.enumerated()), id: \.offset) { idx, step in
+                    if idx > 0 {
+                        Text("·")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary.opacity(0.5))
+                    }
+                    HStack(spacing: 1.5) {
+                        Text(step.key)
+                            .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                        Text(step.isRecognitionCode ? "识" : step.root)
+                            .font(.system(size: 10.5, weight: .medium))
+                    }
+                    .foregroundStyle(step.zone.tintColor)
                 }
-                HStack(spacing: 1.5) {
-                    Text(step.key)
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                    Text(step.isRecognitionCode ? "识" : step.root)
-                        .font(.system(size: 10.5, weight: .medium))
+            } else {
+                Text(entry.wubiFull.uppercased())
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                if let short = entry.wubiShort, short != entry.wubiFull {
+                    Text("简 \(short.uppercased())")
+                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color.accentColor)
                 }
-                .foregroundStyle(step.zone.tintColor)
             }
         }
         .padding(.horizontal, 7)

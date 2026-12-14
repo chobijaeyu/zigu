@@ -1,9 +1,9 @@
 import SwiftUI
 import ZiguEngine
 
-/// 整句练块专用卡片：
-/// - 透明模式：每一步直接讲清「为什么这么拆」「为什么是这个键」以及「同区 5 键横向对照（如 一G · 土F · 大D · [木S] · 工A）」；
-/// - 盲打模式：按阶段逐层揭示，保留错键分区诊断与跨字迁移回指。
+/// 整句跟打卡片（v1.2 减法重构）：
+/// - 聚焦「我 T R   们 W U」+ 一句克制可信的规则说明，去掉常驻长文案、同区对照条与默认弹出的迷你键盘；
+/// - 仅在用户主动按 `↓ 看键位`（或盲打模式升阶）时展开迷你键盘；Space 随时跳过并完整提交原句。
 public struct ChunkPracticeView: View {
     public let session: ChunkSession
     public let presentation: HintPresentation
@@ -13,7 +13,7 @@ public struct ChunkPracticeView: View {
     public init(
         session: ChunkSession,
         presentation: HintPresentation,
-        showZoneGeography: Bool = true,
+        showZoneGeography: Bool = false,
         onRequestHint: @escaping () -> Void = {}
     ) {
         self.session = session
@@ -27,18 +27,16 @@ public struct ChunkPracticeView: View {
             sentenceChunkStrip
             slotProgressRow
             guidanceBlock
-            if let contrast = presentation.zoneContrast, !contrast.isEmpty {
-                zoneContrastBar(contrast)
+            if presentation.keyboardCue != .hidden {
+                MiniKeyboardCueView(cue: presentation.keyboardCue, showZoneGeography: showZoneGeography)
             }
-            MiniKeyboardCueView(cue: presentation.keyboardCue, showZoneGeography: showZoneGeography)
             footerControls
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .frame(width: 410, alignment: .leading)
+        .frame(width: 390, alignment: .leading)
     }
 
-    /// 顶部整句切块条：高亮当前练块，其余词块以素色汉字间隔排布。
     private var sentenceChunkStrip: some View {
         let item = session.plan.item
         let chars = Array(item.text)
@@ -68,7 +66,6 @@ public struct ChunkPracticeView: View {
         }
     }
 
-    /// 词块槽位行：例如 `今  [✓] [Y]    天  [G] [D]`
     private var slotProgressRow: some View {
         let chunkChars = Array(session.plan.chunkText)
 
@@ -103,15 +100,6 @@ public struct ChunkPracticeView: View {
                     .background(
                         Capsule().fill(zone.tintColor.opacity(0.12))
                     )
-            } else {
-                Text(presentation.stage.displayName)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule().fill(Color.primary.opacity(0.06))
-                    )
             }
         }
     }
@@ -122,7 +110,6 @@ public struct ChunkPracticeView: View {
             : "□"
         let isActive = (slotIdx == presentation.activeSlotIndex)
         let isCompleted = (display == "✓")
-        let isFocusSlot = (slotIdx == session.plan.focus)
 
         let accent: Color = {
             if isCompleted { return .green }
@@ -142,17 +129,16 @@ public struct ChunkPracticeView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                     .strokeBorder(
-                        isActive ? accent : (isFocusSlot ? Color.primary.opacity(0.18) : Color.primary.opacity(0.08)),
+                        isActive ? accent : Color.primary.opacity(0.10),
                         lineWidth: isActive ? 1.4 : 0.8
                     )
             )
     }
 
-    /// 引导文案区：第一行讲「为什么这么拆」，第二行讲「为什么是这个键（或错键诊断）」
     private var guidanceBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(presentation.headline)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -174,59 +160,33 @@ public struct ChunkPracticeView: View {
                 .foregroundStyle(Color.green)
             } else if let subline = presentation.subline {
                 Text(subline)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(presentation.revealedZone?.tintColor ?? .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(" ")
                     .font(.system(size: 11))
+                    .foregroundStyle(presentation.revealedZone?.tintColor ?? .secondary)
             }
         }
-        .frame(minHeight: 36, alignment: .topLeading)
-    }
-
-    /// 同区 5 键横向对照条：一眼看懂为什么是 S 而不是 G/F/D/A
-    private func zoneContrastBar(_ contrast: String) -> some View {
-        let items = contrast.components(separatedBy: " · ")
-        let zoneColor = presentation.revealedZone?.tintColor ?? Color.accentColor
-
-        return HStack(spacing: 4) {
-            Text("同区对照")
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-
-            ForEach(Array(items.enumerated()), id: \.offset) { idx, token in
-                if idx > 0 {
-                    Text("·")
-                        .font(.system(size: 9.5, weight: .bold))
-                        .foregroundStyle(.secondary.opacity(0.45))
-                }
-                let isHighlighted = token.hasPrefix("[") && token.hasSuffix("]")
-                let clean = isHighlighted ? String(token.dropFirst().dropLast()) : token
-
-                Text(clean)
-                    .font(.system(size: 10.5, weight: isHighlighted ? .bold : .medium, design: .monospaced))
-                    .foregroundStyle(isHighlighted ? .white : .secondary)
-                    .padding(.horizontal, isHighlighted ? 5.5 : 2.5)
-                    .padding(.vertical, 1.5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(isHighlighted ? zoneColor : Color.clear)
-                    )
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(zoneColor.opacity(0.07))
-        )
     }
 
     private var footerControls: some View {
         HStack(spacing: 8) {
-            if presentation.aidLevel != .key {
+            if session.isGuidedPractice {
+                Button {
+                    onRequestHint()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "keyboard")
+                            .font(.system(size: 9.5))
+                        Text(session.isKeyboardVisible ? "↓ 收起键位" : "↓ 看键位")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        Capsule().fill(Color.primary.opacity(0.06))
+                    )
+                }
+                .buttonStyle(.plain)
+            } else if presentation.aidLevel != .key {
                 Button {
                     onRequestHint()
                 } label: {

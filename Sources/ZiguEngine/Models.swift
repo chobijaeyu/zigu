@@ -153,9 +153,28 @@ public struct CharacterEntry: Codable, Equatable, Hashable, Identifiable, Sendab
     public let skipped: [SkippedComponent]
     public let ruleSummary: String
     public let tag: String?
+    /// 标识该条目的逐码部件名是否已经过人工精校审核（精选 JSON 为 true，全量自动导入 TSV 为 false）。
+    public let isVerified: Bool
 
     public var isTricky: Bool {
         tag == "高频易忘" || tag == "提笔忘字"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case char, pinyin, wubiFull, wubiShort, steps, skipped, ruleSummary, tag, isVerified
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.char = try c.decode(String.self, forKey: .char)
+        self.pinyin = try c.decode([String].self, forKey: .pinyin)
+        self.wubiFull = try c.decode(String.self, forKey: .wubiFull).lowercased()
+        self.wubiShort = try c.decodeIfPresent(String.self, forKey: .wubiShort)?.lowercased()
+        self.steps = try c.decode([WubiKeyStep].self, forKey: .steps)
+        self.skipped = try c.decodeIfPresent([SkippedComponent].self, forKey: .skipped) ?? []
+        self.ruleSummary = try c.decode(String.self, forKey: .ruleSummary)
+        self.tag = try c.decodeIfPresent(String.self, forKey: .tag)
+        self.isVerified = try c.decodeIfPresent(Bool.self, forKey: .isVerified) ?? true
     }
 
     public init(
@@ -166,7 +185,8 @@ public struct CharacterEntry: Codable, Equatable, Hashable, Identifiable, Sendab
         steps: [WubiKeyStep],
         skipped: [SkippedComponent] = [],
         ruleSummary: String,
-        tag: String? = nil
+        tag: String? = nil,
+        isVerified: Bool = true
     ) {
         self.char = char
         self.pinyin = pinyin
@@ -176,6 +196,7 @@ public struct CharacterEntry: Codable, Equatable, Hashable, Identifiable, Sendab
         self.skipped = skipped
         self.ruleSummary = ruleSummary
         self.tag = tag
+        self.isVerified = isVerified
     }
 }
 

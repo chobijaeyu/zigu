@@ -188,8 +188,10 @@ public struct BreakdownCardView: View {
                         HStack(spacing: 3) {
                             Text(step.key)
                                 .font(.system(size: 11.5, weight: .bold, design: .monospaced))
-                            Text(step.isRecognitionCode ? "识" : step.root)
-                                .font(.system(size: 11.5, weight: .semibold))
+                            if entry.isVerified {
+                                Text(step.isRecognitionCode ? "识" : step.root)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
                         }
                         .foregroundStyle(isDone ? .white : step.zone.tintColor)
 
