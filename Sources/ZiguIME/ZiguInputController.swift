@@ -42,6 +42,7 @@ final class ZiguInputController: IMKInputController {
         super.activateServer(sender)
         pendingSoloShiftKeyCode = nil
         engine.setInputScheme(Self.sharedInputScheme)
+        engine.refreshLearningHistory()
         engine.reloadBookmarks()
         windowController.hide()
         windowController.hideModeToast()
@@ -170,39 +171,42 @@ final class ZiguInputController: IMKInputController {
             apply(action: action, client: client)
             return true
 
-        case 44: // '/' or '?': 练块中屏蔽，浏览态切换拆字卡
+        case 44: // '/': 放行 Shift+/ (?)；练块中屏蔽，浏览态切换拆字卡
+            guard !hasShift else { return false }
             guard !engine.buffer.isEmpty, !isChunkPractice else { return isChunkPractice }
             let action = engine.toggleCardExpanded()
             apply(action: action, client: client)
             return true
 
-        case 43, 27, 116: // ',', '-', PageUp: 上一页候选
+        case 43, 27, 116: // ',', '-', PageUp: 放行 Shift 组合（<, _）；上一页候选
+            guard !hasShift || event.keyCode == 116 else { return false }
             guard !engine.buffer.isEmpty, case .pinyin = engine.mode else { return false }
             let action = engine.previousPage()
             apply(action: action, client: client)
             return true
 
-        case 47, 24, 121: // '.', '=', PageDown: 下一页候选
+        case 47, 24, 121: // '.', '=', PageDown: 放行 Shift 组合（>, +）；下一页候选
+            guard !hasShift || event.keyCode == 121 else { return false }
             guard !engine.buffer.isEmpty, case .pinyin = engine.mode else { return false }
             let action = engine.nextPage()
             apply(action: action, client: client)
             return true
 
-        case 29: // '0': 仅非练块态拆字卡展开时重播动效
-            guard !engine.buffer.isEmpty, engine.isCardExpanded, !isChunkPractice else { return false }
+        case 29: // '0': 放行 Shift+0 ())；仅非练块态拆字卡展开时重播动效
+            guard !hasShift, !engine.buffer.isEmpty, engine.isCardExpanded, !isChunkPractice else { return false }
             engine.replayBreakdownAnimation()
             return true
 
-        case 33: // '[': 非练块态切前一个字
-            guard !engine.buffer.isEmpty, !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
+        case 33: // '[': 放行 Shift+[ ({)；非练块态切前一个字
+            guard !hasShift, !engine.buffer.isEmpty, !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
                 return false
             }
             let action = engine.moveFocusedChar(delta: -1)
             apply(action: action, client: client)
             return true
 
-        case 30: // ']': 非练块态切后一个字
-            guard !engine.buffer.isEmpty, !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
+        case 30: // ']': 放行 Shift+] (})；非练块态切后一个字
+            guard !hasShift, !engine.buffer.isEmpty, !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true else {
                 return false
             }
             let action = engine.moveFocusedChar(delta: 1)
@@ -226,7 +230,7 @@ final class ZiguInputController: IMKInputController {
                 return true
             }
 
-            if let digit = Int(String(ch)), digit >= 1, digit <= ZiguEngine.pageSize, !engine.candidateItems.isEmpty {
+            if !hasShift, let digit = Int(String(ch)), digit >= 1, digit <= ZiguEngine.pageSize, !engine.candidateItems.isEmpty {
                 if case .pinyin = engine.mode {
                     let action = engine.commitCandidateOnCurrentPage(at: digit - 1)
                     apply(action: action, client: client)

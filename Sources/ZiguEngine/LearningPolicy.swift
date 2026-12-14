@@ -96,6 +96,8 @@ public struct ChunkMastery: Codable, Equatable, Hashable, Sendable {
 
 /// 本地持久化学习历史（绝不保存整句原文、拼音或应用窗口信息；向后兼容旧版 v1 JSON）。
 public struct LearningHistory: Codable, Equatable, Sendable {
+    public static let currentSchemaVersion: Int = 2
+
     public var schemaVersion: Int
     public var completeCommitCount: Int
     public var practiceEntriesCount: Int
@@ -105,7 +107,7 @@ public struct LearningHistory: Codable, Equatable, Sendable {
     public var chunks: [String: ChunkMastery]
 
     public init(
-        schemaVersion: Int = 2,
+        schemaVersion: Int = LearningHistory.currentSchemaVersion,
         completeCommitCount: Int = 0,
         practiceEntriesCount: Int = 0,
         recentPracticedChunks: [String] = [],
@@ -195,16 +197,21 @@ public enum LearningPolicy {
         }
     }
 
-    /// 校验候选条目是否具备完整的字符-词条对齐与可练词块（优先双字词块；若整词为 3~4 字词组也一并支持）。
-    public static func eligibleTwoCharSpans(in item: CandidateItem) -> [ChunkSpan] {
+    /// 返回候选中所有可练词块（含 2 字与 3~4 字词块，用于点击单字同步切换所属词块）。
+    public static func eligiblePracticeSpans(in item: CandidateItem) -> [ChunkSpan] {
         guard item.source == .pinyinSentence || item.source == .pinyinPhrase else { return [] }
         guard item.entries.map(\.char).joined() == item.text else { return [] }
         let spans = item.spans.isEmpty
             ? [ChunkSpan(range: 0..<item.entries.count, isDictionaryWord: item.entries.count >= 2)]
             : item.spans
-        let twoChar = spans.filter { $0.isDictionaryWord && $0.range.count == 2 }
-        if !twoChar.isEmpty { return twoChar }
         return spans.filter { $0.isDictionaryWord && $0.range.count >= 2 }
+    }
+
+    /// 校验候选条目是否具备完整的字符-词条对齐与可练词块（默认推荐优先双字词块；若整词为 3~4 字词组也一并支持）。
+    public static func eligibleTwoCharSpans(in item: CandidateItem) -> [ChunkSpan] {
+        let all = eligiblePracticeSpans(in: item)
+        let twoChar = all.filter { $0.range.count == 2 }
+        return twoChar.isEmpty ? all : twoChar
     }
 
     /// 在用户原句候选的合格词块中选出用于透明跟打的词块（优先用户指定块，其次含已审核核心根的无冲突块，最后首个无冲突块）。
@@ -361,10 +368,11 @@ public enum LearningPolicy {
         )
     }
 
-    /// 透明跟打焦点格结算：记录核心根首次练过起点，绝不累计 misses 或降级。
+    /// 透明跟打焦点格结算：仅对可调度核心根记录首次练过起点，绝不把非核心字根（如 wb98.pie）混入核心根进度，也绝不累计 misses 或降级。
     public static func settleFocusAttempt(
         session: inout ChunkSession,
         history: inout LearningHistory,
+        catalog: TeachingCatalog,
         now: Date
     ) {
         guard !session.focusSettled else { return }
@@ -376,7 +384,10 @@ public enum LearningPolicy {
         guard session.cursor >= focusIdx || attempt.firstKey != nil || attempt.completed else { return }
         session.focusSettled = true
 
-        guard let rootID = slot.rootID, let carrierID = slot.carrierID else { return }
+        guard slot.isSchedulable,
+              let rootID = slot.rootID,
+              let carrierID = slot.carrierID,
+              catalog.rootInfo(for: rootID) != nil else { return }
         var record = history.radicals[rootID] ?? RadicalMastery()
         record.exposed.insert(carrierID)
         history.globallyExposedChars.insert(slot.char)

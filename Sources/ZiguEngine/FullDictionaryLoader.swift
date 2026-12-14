@@ -12,11 +12,11 @@ public enum FullDictionaryLoader {
         "N": "乙/心", "B": "子/耳", "V": "女/刀", "C": "又/马", "X": "纟/弓"
     ]
 
-    /// 98 五笔 25 个键名字（四连同键，拆解步骤应展示字本身而非普通码元重复）。
+    /// 98 五笔 25 个键名字（四连同键，拆解步骤应展示字本身而非普通码元重复；X 键四连 XXXX 在全量词典中为「幺」）。
     private static let keyNameChars: Set<String> = [
         "王", "土", "大", "木", "工", "目", "日", "口", "田", "山",
         "禾", "白", "月", "人", "金", "言", "立", "水", "火", "之",
-        "已", "子", "女", "又", "纟"
+        "已", "子", "女", "又", "纟", "幺"
     ]
 
     /// 标准 ü 韵母在全量 TSV 中常写作 u（如 nu/lu），补齐键盘常用的 nv/lv/nve/lve 映射以与词组库对齐。
@@ -29,6 +29,11 @@ public enum FullDictionaryLoader {
         "虐": "nve", "疟": "nve",
         "略": "lve", "掠": "lve", "锊": "lve"
     ]
+
+    /// 判断某拼音是否属于该字的主读音（语料首读音或 ü->v 键盘别名），用于防止多音字冷门次读音挤占高频字首位。
+    public static func isPrimaryPinyin(_ py: String, for entry: CharacterEntry) -> Bool {
+        entry.pinyin.first == py || vPinyinAliases[entry.char] == py
+    }
 
     public static func loadBundledTSV() -> [CharacterEntry] {
         guard let url = Bundle.module.url(forResource: "wubi98_full", withExtension: "tsv"),
@@ -156,53 +161,73 @@ public enum FullDictionaryLoader {
         return entries
     }
 
-    /// 合并精选词库与全量 TSV 词库：同字保留精选词库的高质量解释与跳过部件标注，同时并入全量词库的多音字读音。
+    /// 合并精选词库与全量 TSV 词库：
+    /// - 严格保留全量 TSV 的真实语料频次顺序，避免精选教学字（如 提/读/内）抢占高频拼音首位；
+    /// - 同字保留精选词库的高质量拆解解释与跳过部件标注，同时保留全量词库的主次读音顺序；
+    /// - 若精选全码与全量词典存在分歧（如「赢」YNKY vs YEMY），强制将 `isVerified` 降级为 false。
     public static func merge(curated: [CharacterEntry], full: [CharacterEntry]) -> [CharacterEntry] {
-        var fullPinyinsByChar: [String: [String]] = [:]
-        fullPinyinsByChar.reserveCapacity(full.count)
-        for entry in full {
-            if fullPinyinsByChar[entry.char] == nil {
-                fullPinyinsByChar[entry.char] = entry.pinyin
-            }
+        var curatedByChar: [String: CharacterEntry] = [:]
+        curatedByChar.reserveCapacity(curated.count)
+        for entry in curated where curatedByChar[entry.char] == nil {
+            curatedByChar[entry.char] = entry
         }
 
         var seen = Set<String>()
         var merged: [CharacterEntry] = []
-        merged.reserveCapacity(curated.count + full.count)
+        merged.reserveCapacity(full.count + curated.count)
 
-        for entry in curated {
-            if seen.insert(entry.char).inserted {
-                var combinedPinyin = entry.pinyin
-                if let extra = fullPinyinsByChar[entry.char] {
-                    for py in extra where !combinedPinyin.contains(py) {
-                        combinedPinyin.append(py)
-                    }
+        for fullEntry in full {
+            guard seen.insert(fullEntry.char).inserted else { continue }
+            if let curatedEntry = curatedByChar[fullEntry.char] {
+                var combinedPinyin = fullEntry.pinyin
+                for py in curatedEntry.pinyin where !combinedPinyin.contains(py) {
+                    combinedPinyin.append(py)
                 }
-                if let alias = vPinyinAliases[entry.char], !combinedPinyin.contains(alias) {
+                if let alias = vPinyinAliases[fullEntry.char], !combinedPinyin.contains(alias) {
                     combinedPinyin.append(alias)
                 }
-                if combinedPinyin != entry.pinyin {
-                    merged.append(
-                        CharacterEntry(
-                            char: entry.char,
-                            pinyin: combinedPinyin,
-                            wubiFull: entry.wubiFull,
-                            wubiShort: entry.wubiShort,
-                            steps: entry.steps,
-                            skipped: entry.skipped,
-                            ruleSummary: entry.ruleSummary,
-                            tag: entry.tag,
-                            isVerified: entry.isVerified
-                        )
+                let hasCodeConflict = curatedEntry.wubiFull != fullEntry.wubiFull
+                let verified = hasCodeConflict ? false : curatedEntry.isVerified
+                merged.append(
+                    CharacterEntry(
+                        char: curatedEntry.char,
+                        pinyin: combinedPinyin,
+                        wubiFull: curatedEntry.wubiFull,
+                        wubiShort: curatedEntry.wubiShort,
+                        steps: curatedEntry.steps,
+                        skipped: curatedEntry.skipped,
+                        ruleSummary: curatedEntry.ruleSummary,
+                        tag: curatedEntry.tag,
+                        isVerified: verified
                     )
-                } else {
-                    merged.append(entry)
-                }
+                )
+            } else {
+                merged.append(fullEntry)
             }
         }
-        for entry in full {
-            if seen.insert(entry.char).inserted {
-                merged.append(entry)
+
+        for curatedEntry in curated {
+            guard seen.insert(curatedEntry.char).inserted else { continue }
+            var combinedPinyin = curatedEntry.pinyin
+            if let alias = vPinyinAliases[curatedEntry.char], !combinedPinyin.contains(alias) {
+                combinedPinyin.append(alias)
+            }
+            if combinedPinyin != curatedEntry.pinyin {
+                merged.append(
+                    CharacterEntry(
+                        char: curatedEntry.char,
+                        pinyin: combinedPinyin,
+                        wubiFull: curatedEntry.wubiFull,
+                        wubiShort: curatedEntry.wubiShort,
+                        steps: curatedEntry.steps,
+                        skipped: curatedEntry.skipped,
+                        ruleSummary: curatedEntry.ruleSummary,
+                        tag: curatedEntry.tag,
+                        isVerified: curatedEntry.isVerified
+                    )
+                )
+            } else {
+                merged.append(curatedEntry)
             }
         }
         return merged

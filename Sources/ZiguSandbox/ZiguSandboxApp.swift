@@ -368,7 +368,9 @@ struct SandboxContentView: View {
     }
 
     private var footerStatus: some View {
-        let taughtCount = engine.learningHistory.radicals.values.filter(\.isTaught).count
+        let coreRootIDs = Set(engine.teachingCatalog.roots.map(\.rootID))
+        let taughtCount = engine.learningHistory.radicals.filter { coreRootIDs.contains($0.key) && $0.value.isTaught }.count
+        let totalCoreRoots = engine.teachingCatalog.roots.count
         let completedChunks = engine.learningHistory.chunks.values.filter { $0.completed > 0 }.count
 
         return HStack {
@@ -376,7 +378,7 @@ struct SandboxContentView: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
             Spacer()
-            Text("已学核心根：\(taughtCount)/10 · 已练词块：\(completedChunks)")
+            Text("已学核心根：\(taughtCount)/\(totalCoreRoots) · 已练词块：\(completedChunks)")
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(taughtCount > 0 || completedChunks > 0 ? .green : .secondary)
         }
