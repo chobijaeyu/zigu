@@ -1,6 +1,6 @@
 import Foundation
 
-/// 五笔五区（横、竖、撇、捺、折），用于拆字卡色标与 25 键迷你键盘高亮。
+/// 五笔五区（横、竖、撇、捺、折），用于拆字卡色标、区位提示与 25 键迷你键盘高亮。
 public enum WubiZone: String, Codable, CaseIterable, Sendable {
     case heng  // 1区 横: G F D S A
     case shu   // 2区 竖: H J K L M
@@ -15,6 +15,26 @@ public enum WubiZone: String, Codable, CaseIterable, Sendable {
         case .pie:  return "撇区"
         case .na:   return "捺区"
         case .zhe:  return "折区"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .heng: return "横"
+        case .shu:  return "竖"
+        case .pie:  return "撇"
+        case .na:   return "捺"
+        case .zhe:  return "折"
+        }
+    }
+
+    public var zoneNumber: Int {
+        switch self {
+        case .heng: return 1
+        case .shu:  return 2
+        case .pie:  return 3
+        case .na:   return 4
+        case .zhe:  return 5
         }
     }
 
@@ -38,12 +58,32 @@ public enum WubiZone: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    public var intuitionHint: String {
+        switch self {
+        case .heng: return "一(G) · 二土(F) · 三大(D) · 木(S) · 工艹(A)"
+        case .shu:  return "目丨(H) · 日刂(J) · 口川(K) · 田车(L) · 山贝骨(M)"
+        case .pie:  return "禾竹(T) · 白扌(R) · 月毛(E) · 人八(W) · 金夕儿(Q)"
+        case .na:   return "一点丶(Y) · 两点冫(U) · 三点氵(I) · 四点灬(O) · 宝盖辶(P)"
+        case .zhe:  return "乙心(N) · 子耳(B) · 女刀(V) · 又马(C) · 纟弓匕(X)"
+        }
+    }
+
     public static func zone(for key: String) -> WubiZone {
         let upper = key.uppercased()
         for zone in Self.allCases where zone.keys.contains(upper) {
             return zone
         }
         return .heng
+    }
+
+    /// 返回该键在所属笔画区中的位号（1...5，从键盘中线向外递增）。
+    public static func position(for key: String) -> Int {
+        let upper = key.uppercased()
+        let zone = Self.zone(for: upper)
+        if let idx = zone.keys.firstIndex(of: upper) {
+            return idx + 1
+        }
+        return 1
     }
 }
 
@@ -57,6 +97,15 @@ public struct WubiKeyStep: Codable, Equatable, Hashable, Identifiable, Sendable 
 
     public var zone: WubiZone {
         WubiZone.zone(for: key)
+    }
+
+    public var positionInZone: Int {
+        WubiZone.position(for: key)
+    }
+
+    /// 例如「竖2」「捺3」「横1」，让零基础一眼看懂该键在区内的位号规律。
+    public var zonePositionLabel: String {
+        "\(zone.shortName)\(positionInZone)"
     }
 
     public init(key: String, root: String, isRecognitionCode: Bool = false, note: String? = nil) {
@@ -90,6 +139,10 @@ public struct CharacterEntry: Codable, Equatable, Hashable, Identifiable, Sendab
     public let skipped: [SkippedComponent]
     public let ruleSummary: String
     public let tag: String?
+
+    public var isTricky: Bool {
+        tag == "高频易忘" || tag == "提笔忘字"
+    }
 
     public init(
         char: String,
