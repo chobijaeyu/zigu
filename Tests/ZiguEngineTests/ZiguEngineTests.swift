@@ -250,3 +250,29 @@ func candidatePaginationFindsHomophonesAndCommitsCurrentPage() throws {
     let action = engine.commitCandidateOnCurrentPage(at: pageOffset)
     #expect(action == .committed(text: "己", practiced: false))
 }
+
+@Test("98 五笔四码词组直出与高频优先：thnn 优先出「自己」而非生僻字「臫」，并生成词码公式")
+func wubiFourKeyPhraseEncodingAndHybridRanking() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+
+    // 两字词：自己 (自 thd -> th, 己 nngn -> nn) => thnn，排在生僻字「臫」前面
+    let thnn = engine.lookupCandidates(query: "thnn")
+    #expect(thnn.first?.text == "自己")
+    #expect(thnn.first?.source == .wubiExact)
+    #expect(thnn.first?.wubiPhraseFormula == "TH·NN")
+    if let jiaoIdx = thnn.firstIndex(where: { $0.text == "臫" }) {
+        #expect(jiaoIdx > 0)
+    }
+
+    // 三字词：输入法 (输 l + 入 t + 法 if) => ltif
+    let ltif = engine.lookupCandidates(query: "ltif")
+    #expect(ltif.contains(where: { $0.text == "输入法" && $0.source == .wubiExact && $0.wubiPhraseFormula == "L·T·IF" }))
+
+    // 四字词：人工智能 (人 w + 工 a + 智 t + 能 c) => watc
+    let watc = engine.lookupCandidates(query: "watc")
+    #expect(watc.contains(where: { $0.text == "人工智能" && $0.source == .wubiExact && $0.wubiPhraseFormula == "W·A·T·C" }))
+
+    // 常用单字依然优先：jvko => 照
+    let jvko = engine.lookupCandidates(query: "jvko")
+    #expect(jvko.first?.text == "照")
+}

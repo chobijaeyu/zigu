@@ -11,8 +11,10 @@ public final class ZiguEngine: ObservableObject {
     public let phraseDictionary: PhraseDictionary
 
     private let charIndex: [String: CharacterEntry]
+    private let charRank: [String: Int]
     private let pinyinExactIndex: [String: [CharacterEntry]]
     private let wubiExactIndex: [String: [CharacterEntry]]
+    private let wubiPhraseExactIndex: [String: [PhraseEntry]]
 
     @Published public private(set) var buffer: String = ""
     @Published public private(set) var candidateItems: [CandidateItem] = []
@@ -77,11 +79,14 @@ public final class ZiguEngine: ObservableObject {
 
         var chMap: [String: CharacterEntry] = [:]
         chMap.reserveCapacity(dataset.entries.count)
+        var rankMap: [String: Int] = [:]
+        rankMap.reserveCapacity(dataset.entries.count)
         var pyIndex: [String: [CharacterEntry]] = [:]
         var wbIndex: [String: [CharacterEntry]] = [:]
-        for entry in dataset.entries {
+        for (idx, entry) in dataset.entries.enumerated() {
             if chMap[entry.char] == nil {
                 chMap[entry.char] = entry
+                rankMap[entry.char] = idx
             }
             for py in entry.pinyin {
                 pyIndex[py, default: []].append(entry)
@@ -91,9 +96,33 @@ public final class ZiguEngine: ObservableObject {
                 wbIndex[short, default: []].append(entry)
             }
         }
+
+        var wbPhraseIndex: [String: [PhraseEntry]] = [:]
+        wbPhraseIndex.reserveCapacity(32_000)
+        for phrase in phraseDictionary.allPhrases {
+            var phraseEntries: [CharacterEntry] = []
+            var allFound = true
+            for ch in phrase.word {
+                if let e = chMap[String(ch)] {
+                    phraseEntries.append(e)
+                } else {
+                    allFound = false
+                    break
+                }
+            }
+            guard allFound, let encoded = WubiPhraseCodec.encode(entries: phraseEntries) else { continue }
+            var bucket = wbPhraseIndex[encoded.code] ?? []
+            if bucket.count < 10 && !bucket.contains(where: { $0.word == phrase.word }) {
+                bucket.append(phrase)
+                wbPhraseIndex[encoded.code] = bucket
+            }
+        }
+
         self.charIndex = chMap
+        self.charRank = rankMap
         self.pinyinExactIndex = pyIndex
         self.wubiExactIndex = wbIndex
+        self.wubiPhraseExactIndex = wbPhraseIndex
     }
 
     public static func loadBundledDefault() throws -> ZiguEngine {
@@ -181,18 +210,46 @@ public final class ZiguEngine: ObservableObject {
         let tokens = PinyinSegmenter.segment(normalized)
         let isPureSingleSyllable = PinyinSegmenter.isValidSyllable(normalized)
         let wubiHits = (normalized.count <= 4) ? (wubiExactIndex[normalized] ?? []) : []
+        let wubiPhraseHits = (normalized.count == 4) ? (wubiPhraseExactIndex[normalized] ?? []) : []
 
-        // 1. 拼五混输通道：若当前输入不是合法单音节/完整多音节拼音，但精确命中 98 五笔码（如 jvko/pbf/mef/hjg），优先展示五笔直出！
+        // 1. 拼五混输通道：精确命中 98 五笔单字或四码词组（如 thnn -> 自己、ltif -> 输入法、jvko -> 照）优先展示五笔直出！
+        // 频率融合：高频常用单字（前 3500 字）与高频四码词组优先，生僻单字（如 rank>=3500 的「臫」）排在常用词组之后。
         let allCompletePinyin = !tokens.isEmpty && tokens.allSatisfy(\.isCompleteSyllable)
-        if !wubiHits.isEmpty && !isPureSingleSyllable && !(tokens.count >= 2 && allCompletePinyin) {
-            for entry in wubiHits.prefix(4) {
+        if (!wubiHits.isEmpty || !wubiPhraseHits.isEmpty) && !isPureSingleSyllable && !(tokens.count >= 2 && allCompletePinyin) {
+            let commonSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) < 3_500 }
+            let rareSingleChars = wubiHits.filter { (charRank[$0.char] ?? Int.max) >= 3_500 }
+
+            for entry in commonSingleChars.prefix(4) {
                 appendUnique(
                     CandidateItem(
                         text: entry.char,
                         source: .wubiExact,
                         entries: [entry],
                         consumedInputLength: normalized.count,
-                        score: 900_000
+                        score: 920_000
+                    )
+                )
+            }
+            for phrase in wubiPhraseHits.prefix(6) {
+                let entries = resolveEntries(for: phrase.word)
+                appendUnique(
+                    CandidateItem(
+                        text: phrase.word,
+                        source: .wubiExact,
+                        entries: entries,
+                        consumedInputLength: normalized.count,
+                        score: 900_000 + min(phrase.weight, 10_000)
+                    )
+                )
+            }
+            for entry in rareSingleChars.prefix(4) {
+                appendUnique(
+                    CandidateItem(
+                        text: entry.char,
+                        source: .wubiExact,
+                        entries: [entry],
+                        consumedInputLength: normalized.count,
+                        score: 850_000
                     )
                 )
             }

@@ -214,6 +214,47 @@ public enum CandidateSource: String, Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// 98 五笔四码词组编码器：
+/// - 两字词：第 1 字前 2 码 + 第 2 字前 2 码（如 自己 -> TH + NN = thnn）
+/// - 三字词：第 1 字第 1 码 + 第 2 字第 1 码 + 第 3 字前 2 码（如 输入法 -> L + T + IF = ltif）
+/// - 四字及以上词：第 1、2、3 字第 1 码 + 末字第 1 码（如 人工智能 -> W + A + T + C = watc）
+public enum WubiPhraseCodec {
+    public static func encode(entries: [CharacterEntry]) -> (code: String, segments: [String])? {
+        guard entries.count >= 2 else { return nil }
+
+        func take(_ code: String, count: Int) -> String? {
+            guard !code.isEmpty else { return nil }
+            if code.count >= count {
+                return String(code.prefix(count)).lowercased()
+            }
+            if count == 2, code.count == 1 {
+                return (code + code).lowercased()
+            }
+            return nil
+        }
+
+        let segs: [String]
+        if entries.count == 2 {
+            guard let a = take(entries[0].wubiFull, count: 2),
+                  let b = take(entries[1].wubiFull, count: 2) else { return nil }
+            segs = [a, b]
+        } else if entries.count == 3 {
+            guard let a = take(entries[0].wubiFull, count: 1),
+                  let b = take(entries[1].wubiFull, count: 1),
+                  let c = take(entries[2].wubiFull, count: 2) else { return nil }
+            segs = [a, b, c]
+        } else {
+            guard let a = take(entries[0].wubiFull, count: 1),
+                  let b = take(entries[1].wubiFull, count: 1),
+                  let c = take(entries[2].wubiFull, count: 1),
+                  let d = take(entries[entries.count - 1].wubiFull, count: 1) else { return nil }
+            segs = [a, b, c, d]
+        }
+
+        return (segs.joined(), segs.map { $0.uppercased() })
+    }
+}
+
 /// 统一候选条目：既支持单字也支持词组/整句，并携带逐字 98 五笔条目与消耗的输入长度。
 public struct CandidateItem: Equatable, Hashable, Identifiable, Sendable {
     public var id: String { "\(source.rawValue)-\(text)-\(consumedInputLength)" }
@@ -225,6 +266,16 @@ public struct CandidateItem: Equatable, Hashable, Identifiable, Sendable {
 
     public var isMultiChar: Bool { entries.count > 1 }
     public var singleEntry: CharacterEntry? { entries.count == 1 ? entries[0] : nil }
+
+    /// 98 五笔 4 码词组编码（如 `自己 -> thnn`、`输入法 -> ltif`）。
+    public var wubiPhraseCode: String? {
+        WubiPhraseCodec.encode(entries: entries)?.code
+    }
+
+    /// 98 五笔词组拆分公式（如 `TH·NN`、`L·T·IF`、`W·A·T·C`）。
+    public var wubiPhraseFormula: String? {
+        WubiPhraseCodec.encode(entries: entries)?.segments.joined(separator: "·")
+    }
 
     public init(
         text: String,
