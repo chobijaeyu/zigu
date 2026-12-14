@@ -281,3 +281,30 @@ func candidatePaginationFindsHomophonesAndCommitsCurrentPage() throws {
     let action = engine.commitCandidateOnCurrentPage(at: pageOffset)
     #expect(action == .committed(text: "己", practiced: false))
 }
+
+@Test("98 五笔一级简码严格唯一（恰好 25 键一一对应，不把键名字或二级简码误标为一级）")
+func levelOneShortCodesAreStrictlyUnique25() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+    let l1Entries = engine.allEntries.filter { $0.wubiShort?.count == 1 }
+    #expect(l1Entries.count == 25)
+
+    let l1ByKey = Dictionary(uniqueKeysWithValues: l1Entries.map { ($0.wubiShort!, $0.char) })
+    #expect(l1ByKey.count == 25)
+    #expect(l1ByKey["g"] == "一")
+    #expect(l1ByKey["f"] == "地")
+    #expect(l1ByKey["w"] == "人")
+    #expect(l1ByKey["b"] == "了")
+    #expect(l1ByKey["i"] == "不")
+    #expect(l1ByKey["u"] == "产")
+    #expect(l1ByKey["n"] == "民")
+    #expect(l1ByKey["q"] == "我")
+    #expect(l1ByKey["r"] == "的")
+
+    let byChar = Dictionary(uniqueKeysWithValues: engine.allEntries.map { ($0.char, $0) })
+    #expect(byChar["天"]?.wubiShort == "gd")
+    #expect(byChar["来"]?.wubiShort == "gu")
+    #expect(byChar["个"]?.wubiShort == "wh")
+    #expect(byChar["子"]?.wubiShort == "bb")
+    #expect(byChar["王"]?.wubiShort == "ggg")
+    #expect(byChar["金"]?.wubiShort == "qqq")
+}
