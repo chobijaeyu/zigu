@@ -48,7 +48,7 @@ swift test
 swift run ZiguSandbox
 ```
 
-打包并安装为系统输入法（安装至 `~/Library/Input Methods/ZiguIME.app`）：
+打包并安装为系统输入法（安装至 `~/Library/Input Methods/Zigu.app`）：
 
 ```zsh
 bash scripts/install_ime.sh
@@ -69,4 +69,6 @@ bash scripts/install_ime.sh
 | **[Rime / 鼠须管（Squirrel）](https://github.com/rime/squirrel)** 与中文开源输入法社区 | GPL-3.0 | 在 macOS `InputMethodKit` 宿主生命周期管理、无焦点候选浮窗与中文混输体验设计上提供了重要的工程启发。 |
 | **Apple InputMethodKit & SwiftUI** | — | 提供 macOS 原生输入法框架与轻量界面渲染能力，使字骨得以以纯 Swift 零外部依赖运行。 |
 
-如对本项目中的数据归属、98 版拆字核对或开源许可有建议，欢迎提交 Issue 或 Pull Request。
+## 开源协议（License）
+
+本项目采用 **[GNU General Public License v3.0](LICENSE)** 开源协议。如对本项目中的数据归属、98 版拆字核对或开源许可有建议，欢迎提交 Issue 或 Pull Request。
