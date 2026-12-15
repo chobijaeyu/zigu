@@ -7,3 +7,5 @@ DerivedData/
 .swiftpm/xcode/package.xcworkspace/contents.xcworkdata
 .netrc
 .worktrees/
+docs/research/*-review.md
+docs/research/review-*.md
