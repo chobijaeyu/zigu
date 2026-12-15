@@ -45,9 +45,17 @@ public final class ZiguEngine: ObservableObject {
                     return buffer
                 }
                 if item.source == .pinyinPhrase,
-                   item.consumedInputLength == buffer.count,
-                   let joined = lexicon.phraseDictionary.joinedPreedit(for: buffer, word: item.text) {
-                    return joined
+                   item.consumedInputLength > 0,
+                   item.consumedInputLength <= buffer.count {
+                    let prefix = String(buffer.prefix(item.consumedInputLength))
+                    if let joinedPrefix = lexicon.phraseDictionary.joinedPreedit(for: prefix, word: item.text) {
+                        if item.consumedInputLength == buffer.count {
+                            return joinedPrefix
+                        }
+                        let suffix = String(buffer.dropFirst(item.consumedInputLength))
+                        let formattedSuffix = PinyinSegmenter.formattedPreedit(for: suffix)
+                        return formattedSuffix.isEmpty ? joinedPrefix : "\(joinedPrefix)'\(formattedSuffix)"
+                    }
                 }
             }
             return PinyinSegmenter.formattedPreedit(for: buffer)
@@ -331,18 +339,23 @@ public final class ZiguEngine: ObservableObject {
               item.entries.indices.contains(index) else {
             return .ignored
         }
-        if item.isMultiChar,
-           let containingSpan = LearningPolicy.eligiblePracticeSpans(in: item).first(where: { $0.range.contains(index) }),
-           selectedPracticeSpan != containingSpan {
-            selectedPracticeSpan = containingSpan
-            recommendedChunkPlan = LearningPolicy.chooseFocus(
-                item: item,
-                buffer: buffer,
-                generation: compositionGeneration,
-                history: learningHistory,
-                catalog: teachingCatalog,
-                preferredSpan: containingSpan
-            )
+        if item.isMultiChar {
+            if let containingSpan = LearningPolicy.eligiblePracticeSpans(in: item).first(where: { $0.range.contains(index) }) {
+                if selectedPracticeSpan != containingSpan {
+                    selectedPracticeSpan = containingSpan
+                    recommendedChunkPlan = LearningPolicy.chooseFocus(
+                        item: item,
+                        buffer: buffer,
+                        generation: compositionGeneration,
+                        history: learningHistory,
+                        catalog: teachingCatalog,
+                        preferredSpan: containingSpan
+                    )
+                }
+            } else {
+                selectedPracticeSpan = nil
+                recommendedChunkPlan = nil
+            }
         }
         guard focusedCharIndex != index else {
             replayBreakdownAnimation()
@@ -502,6 +515,10 @@ public final class ZiguEngine: ObservableObject {
                 isCardExpanded = true
                 return .updated
             }
+            guard !teachingCatalog.divergentChars.contains(entry.char) else {
+                isCardExpanded = true
+                return .updated
+            }
             let wasExpanded = isCardExpanded
             isCardExpanded = true
             mode = .wubiPractice(item: item, target: entry, typed: "", lastMismatch: nil)
@@ -646,7 +663,8 @@ public final class ZiguEngine: ObservableObject {
     }
 
     public func toggleBookmark(for char: String) {
-        bookmarkedChars = bookmarkStore.toggle(char)
+        let targetState = !isBookmarked(char)
+        bookmarkedChars = bookmarkStore.setBookmarked(char, bookmarked: targetState)
     }
 
     public func reloadBookmarks() {

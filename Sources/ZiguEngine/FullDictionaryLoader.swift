@@ -188,16 +188,22 @@ public enum FullDictionaryLoader {
                 }
                 let hasCodeConflict = curatedEntry.wubiFull != fullEntry.wubiFull
                 let verified = hasCodeConflict ? false : curatedEntry.isVerified
+                let effectiveSteps = hasCodeConflict
+                    ? buildSteps(wubiFull: curatedEntry.wubiFull, rootsRaw: [], isVerified: false)
+                    : curatedEntry.steps
+                let effectiveSummary = hasCodeConflict
+                    ? "编码存在词表分歧，暂不提供确定性拆字教学。"
+                    : curatedEntry.ruleSummary
                 merged.append(
                     CharacterEntry(
                         char: curatedEntry.char,
                         pinyin: combinedPinyin,
                         wubiFull: curatedEntry.wubiFull,
                         wubiShort: curatedEntry.wubiShort,
-                        steps: curatedEntry.steps,
-                        skipped: curatedEntry.skipped,
-                        ruleSummary: curatedEntry.ruleSummary,
-                        tag: curatedEntry.tag,
+                        steps: effectiveSteps,
+                        skipped: hasCodeConflict ? [] : curatedEntry.skipped,
+                        ruleSummary: effectiveSummary,
+                        tag: hasCodeConflict ? nil : curatedEntry.tag,
                         isVerified: verified
                     )
                 )

@@ -29,8 +29,8 @@ public final class Lexicon: Sendable {
         chMap.reserveCapacity(dataset.entries.count)
         var rankMap: [String: Int] = [:]
         rankMap.reserveCapacity(dataset.entries.count)
-        var pyPrimaryIndex: [String: [CharacterEntry]] = [:]
-        var pySecondaryIndex: [String: [CharacterEntry]] = [:]
+        var pyPrimaryIndex: [String: [(rank: Int, entry: CharacterEntry)]] = [:]
+        var pySecondaryIndex: [String: [(rank: Int, entry: CharacterEntry)]] = [:]
         var wbIndex: [String: [CharacterEntry]] = [:]
 
         for (idx, entry) in dataset.entries.enumerated() {
@@ -40,9 +40,9 @@ public final class Lexicon: Sendable {
             }
             for py in entry.pinyin {
                 if FullDictionaryLoader.isPrimaryPinyin(py, for: entry) {
-                    pyPrimaryIndex[py, default: []].append(entry)
+                    pyPrimaryIndex[py, default: []].append((idx, entry))
                 } else {
-                    pySecondaryIndex[py, default: []].append(entry)
+                    pySecondaryIndex[py, default: []].append((idx, entry))
                 }
             }
             wbIndex[entry.wubiFull, default: []].append(entry)
@@ -51,18 +51,43 @@ public final class Lexicon: Sendable {
             }
         }
 
-        // 主读音按语料频次排在前面，多音字次读音紧随其后，杜绝冷门次读音抢占高频单字首位。
+        // 仅保留首位高频主读音置顶（防止冷门次读音抢占 shi/di/chi/dou/na 首选），
+        // 其余主次读音按真实语料频次归并，确保 di->地、huan->还、jiao->觉 等高频次读音稳居首页。
         var pyIndex: [String: [CharacterEntry]] = [:]
         pyIndex.reserveCapacity(max(pyPrimaryIndex.count, pySecondaryIndex.count))
         for (py, primaries) in pyPrimaryIndex {
-            if let secondaries = pySecondaryIndex[py] {
-                pyIndex[py] = primaries + secondaries
+            if let secondaries = pySecondaryIndex[py], !secondaries.isEmpty {
+                var merged: [CharacterEntry] = []
+                merged.reserveCapacity(primaries.count + secondaries.count)
+                if let topPrimary = primaries.first {
+                    merged.append(topPrimary.entry)
+                }
+                var i = 1
+                var j = 0
+                while i < primaries.count && j < secondaries.count {
+                    if primaries[i].rank <= secondaries[j].rank {
+                        merged.append(primaries[i].entry)
+                        i += 1
+                    } else {
+                        merged.append(secondaries[j].entry)
+                        j += 1
+                    }
+                }
+                while i < primaries.count {
+                    merged.append(primaries[i].entry)
+                    i += 1
+                }
+                while j < secondaries.count {
+                    merged.append(secondaries[j].entry)
+                    j += 1
+                }
+                pyIndex[py] = merged
             } else {
-                pyIndex[py] = primaries
+                pyIndex[py] = primaries.map(\.entry)
             }
         }
         for (py, secondaries) in pySecondaryIndex where pyIndex[py] == nil {
-            pyIndex[py] = secondaries
+            pyIndex[py] = secondaries.map(\.entry)
         }
 
         // 不设 bucket.count < 10 上限，避免高频同码词组（如 QTQT 下的 猎狗/猩猩）被静默截断。

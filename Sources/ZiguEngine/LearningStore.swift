@@ -2,14 +2,15 @@ import Foundation
 
 /// 本地学习历史持久化与进程内共享仓储：
 /// - 多个 `ZiguEngine`（如多宿主窗口 `ZiguInputController`）共享同一 `LearningStore` 时，
-///   所有读写均经由串行锁在单一内存真值上原子变更，彻底消除跨窗口旧快照互相覆盖。
-/// - 支持 v1 -> v2 安全迁移（升级前自动备份旧文件），遇到未知未来版本或损坏 JSON 时拒绝静默覆盖。
+///   所有读写均经由串行锁在单一内存真值上原子变更，并在同一临界区内确定修订号与写盘顺序，彻底消除并发丢失更新。
+/// - 支持 v1 -> v2 安全迁移（必须确认备份文件实际创建成功后再允许升级覆盖），遇到未知未来版本或损坏 JSON 时拒绝静默覆盖。
 public final class LearningStore: @unchecked Sendable {
     private let fileURL: URL?
     private let stateLock = NSLock()
     private let ioQueue = DispatchQueue(label: "dev.zigu.learning-store", qos: .utility)
     private var cachedHistory: LearningHistory?
     private var persistenceBlocked = false
+    private var revision: UInt64 = 0
     private var pendingSave: DispatchWorkItem?
 
     public static var inMemory: LearningStore {
@@ -29,12 +30,15 @@ public final class LearningStore: @unchecked Sendable {
         self.fileURL = fileURL
     }
 
-    /// 从磁盘重新加载学习历史（用于初始化、迁移验证与测试），并同步更新内存缓存。
+    /// 从磁盘重新加载学习历史（用于初始化、迁移验证与测试），作废尚未执行的挂起写任务并同步更新内存缓存。
     public func load() -> LearningHistory {
         stateLock.lock()
-        defer { stateLock.unlock() }
+        pendingSave?.cancel()
+        pendingSave = nil
+        revision &+= 1
         let loaded = readFromDiskLocked()
         cachedHistory = loaded
+        stateLock.unlock()
         return loaded
     }
 
@@ -45,7 +49,7 @@ public final class LearningStore: @unchecked Sendable {
         return ensureLoadedLocked()
     }
 
-    /// 进程内串行原子变更学习历史并按需异步合并落盘，返回变更后的最新快照。
+    /// 进程内串行原子变更学习历史，在同一临界区内分配修订号并按序入队异步落盘，彻底消除并发丢失更新。
     @discardableResult
     public func mutate(
         persist: Bool = true,
@@ -55,74 +59,108 @@ public final class LearningStore: @unchecked Sendable {
         var current = ensureLoadedLocked()
         body(&current)
         cachedHistory = current
-        let shouldPersist = persist && !persistenceBlocked
-        stateLock.unlock()
-
-        if shouldPersist {
-            scheduleSave(current)
+        revision &+= 1
+        if persist && !persistenceBlocked {
+            enqueueSaveLocked(history: current, revision: revision)
         }
+        stateLock.unlock()
         return current
     }
 
-    /// 异步合并落盘（避免逐键同步 I/O 阻塞输入热路径）。
+    /// 异步合并落盘（避免逐键同步 I/O 阻塞输入热路径；首次写入前先校验磁盘版本与保护状态）。
     public func scheduleSave(_ history: LearningHistory) {
-        guard let fileURL else { return }
+        guard fileURL != nil else { return }
         stateLock.lock()
-        let blocked = persistenceBlocked
-        if !blocked {
-            cachedHistory = history
+        _ = ensureLoadedLocked()
+        guard !persistenceBlocked else {
+            stateLock.unlock()
+            return
         }
+        cachedHistory = history
+        revision &+= 1
+        enqueueSaveLocked(history: history, revision: revision)
         stateLock.unlock()
-        guard !blocked else { return }
-
-        ioQueue.async { [weak self] in
-            guard let self else { return }
-            self.pendingSave?.cancel()
-            let work = DispatchWorkItem {
-                Self.writeAtomically(history, to: fileURL)
-            }
-            self.pendingSave = work
-            self.ioQueue.asyncAfter(deadline: .now() + 0.15, execute: work)
-        }
     }
 
     /// 同步立即落盘当前最新快照（用于测试或进程退出前）。
     public func saveImmediately() {
-        let current = snapshot()
-        saveImmediately(current)
-    }
-
-    /// 同步立即落盘指定快照（若处于只读保护态则拒绝覆盖磁盘文件）。
-    public func saveImmediately(_ history: LearningHistory) {
         guard let fileURL else { return }
         stateLock.lock()
+        let current = ensureLoadedLocked()
         let blocked = persistenceBlocked
-        if !blocked {
-            cachedHistory = history
-        }
+        pendingSave?.cancel()
+        pendingSave = nil
         stateLock.unlock()
         guard !blocked else { return }
 
         ioQueue.sync {
-            pendingSave?.cancel()
+            stateLock.lock()
+            guard !persistenceBlocked else {
+                stateLock.unlock()
+                return
+            }
+            let toWrite = cachedHistory ?? current
+            stateLock.unlock()
+            Self.writeAtomically(toWrite, to: fileURL)
+        }
+    }
+
+    /// 同步立即落盘指定快照（首次写入前先校验磁盘版本与保护状态，只读保护态拒绝覆盖磁盘文件）。
+    public func saveImmediately(_ history: LearningHistory) {
+        guard let fileURL else { return }
+        stateLock.lock()
+        _ = ensureLoadedLocked()
+        guard !persistenceBlocked else {
+            stateLock.unlock()
+            return
+        }
+        cachedHistory = history
+        revision &+= 1
+        let targetRevision = revision
+        pendingSave?.cancel()
+        pendingSave = nil
+        stateLock.unlock()
+
+        ioQueue.sync {
+            stateLock.lock()
+            let stillAllowed = !persistenceBlocked && revision == targetRevision
+            stateLock.unlock()
+            guard stillAllowed else { return }
             Self.writeAtomically(history, to: fileURL)
         }
     }
 
     public func clear() {
         stateLock.lock()
+        pendingSave?.cancel()
+        pendingSave = nil
+        revision &+= 1
         cachedHistory = LearningHistory()
         persistenceBlocked = false
         stateLock.unlock()
 
         guard let fileURL else { return }
         ioQueue.sync {
-            pendingSave?.cancel()
             try? FileManager.default.removeItem(at: fileURL)
         }
     }
 
     // MARK: - Internal helpers
+
+    private func enqueueSaveLocked(history: LearningHistory, revision targetRevision: UInt64) {
+        guard let fileURL else { return }
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let shouldWrite = !self.persistenceBlocked && self.revision == targetRevision
+            self.stateLock.unlock()
+            guard shouldWrite else { return }
+            Self.writeAtomically(history, to: fileURL)
+        }
+        pendingSave = work
+        ioQueue.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
 
     private func ensureLoadedLocked() -> LearningHistory {
         if let cachedHistory {
@@ -156,8 +194,21 @@ public final class LearningStore: @unchecked Sendable {
         }
         if history.schemaVersion < LearningHistory.currentSchemaVersion {
             let backupURL = fileURL.appendingPathExtension("v\(history.schemaVersion).bak")
-            if !fm.fileExists(atPath: backupURL.path) {
-                try? fm.copyItem(at: fileURL, to: backupURL)
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: backupURL.path, isDirectory: &isDir) {
+                if isDir.boolValue {
+                    // 备份路径被目录占用，无法确认原文件已备份：禁止覆盖升级
+                    persistenceBlocked = true
+                    return history
+                }
+            } else {
+                do {
+                    try fm.copyItem(at: fileURL, to: backupURL)
+                } catch {
+                    // 备份失败：禁止覆盖原 v1 文件
+                    persistenceBlocked = true
+                    return history
+                }
             }
             history.schemaVersion = LearningHistory.currentSchemaVersion
         }
