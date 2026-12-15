@@ -86,7 +86,8 @@ public struct BreakdownCardView: View {
     }
 
     private var strokeData: CharacterStrokeData? {
-        Self.strokeLibrary[entry.char]
+        guard entry.isVerified else { return nil }
+        return Self.strokeLibrary[entry.char]
     }
 
     private var canAnimateDecomposition: Bool {
