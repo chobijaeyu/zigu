@@ -1,0 +1,1415 @@
+{
+  "version": "1.0-audit-10roots",
+  "baseline": "98wubi-tables@6b8b6fb",
+  "divergentFullCodeChars": [
+    "不",
+    "为",
+    "今",
+    "少",
+    "年",
+    "库",
+    "机",
+    "来",
+    "盘",
+    "码",
+    "网",
+    "脑",
+    "赢",
+    "鋪",
+    "键"
+  ],
+  "roots": [
+    {
+      "rootID": "wb98.ren",
+      "glyph": "人",
+      "key": "W",
+      "zone": "pie",
+      "group": "primary",
+      "anchorHint": "T 往左数第 4 个，W",
+      "zoneCue": "人从撇起，看左上排"
+    },
+    {
+      "rootID": "wb98.da",
+      "glyph": "大",
+      "key": "D",
+      "zone": "heng",
+      "group": "primary",
+      "anchorHint": "横区，F 左边就是 D",
+      "zoneCue": "大从横起，看左手中排"
+    },
+    {
+      "rootID": "wb98.ri",
+      "glyph": "日",
+      "key": "J",
+      "zone": "shu",
+      "group": "primary",
+      "anchorHint": "竖区第 2 位，食指基准键 J",
+      "zoneCue": "日从竖起，看右手中排"
+    },
+    {
+      "rootID": "wb98.shui3",
+      "glyph": "氵",
+      "key": "I",
+      "zone": "na",
+      "group": "primary",
+      "anchorHint": "三点水在捺区第 3 位，I",
+      "zoneCue": "氵从点起，看右上排"
+    },
+    {
+      "rootID": "wb98.nv",
+      "glyph": "女",
+      "key": "V",
+      "zone": "zhe",
+      "group": "primary",
+      "anchorHint": "折区第 3 位，下排 V",
+      "zoneCue": "女从撇点折起，看下排向左"
+    },
+    {
+      "rootID": "wb98.mu",
+      "glyph": "木",
+      "key": "S",
+      "zone": "heng",
+      "group": "contrast",
+      "anchorHint": "横区第 4 位，D 左边 S",
+      "zoneCue": "木从横起，看左手中排"
+    },
+    {
+      "rootID": "wb98.kou",
+      "glyph": "口",
+      "key": "K",
+      "zone": "shu",
+      "group": "contrast",
+      "anchorHint": "竖区第 3 位，J 右边 K",
+      "zoneCue": "口从竖起，看右手中排"
+    },
+    {
+      "rootID": "wb98.yue",
+      "glyph": "月",
+      "key": "E",
+      "zone": "pie",
+      "group": "contrast",
+      "anchorHint": "撇区第 3 位，W 右边 E",
+      "zoneCue": "月从撇起，看左上排"
+    },
+    {
+      "rootID": "wb98.yan",
+      "glyph": "讠",
+      "key": "Y",
+      "zone": "na",
+      "group": "contrast",
+      "anchorHint": "捺区第 1 位，右上起首 Y",
+      "zoneCue": "讠从点起，看右上排"
+    },
+    {
+      "rootID": "wb98.xin",
+      "glyph": "忄",
+      "key": "N",
+      "zone": "zhe",
+      "group": "contrast",
+      "anchorHint": "跟心一起在折区首键 N",
+      "zoneCue": "竖心旁跟心在 N，看下排首键"
+    }
+  ],
+  "slots": [
+    {
+      "carrierID": 1,
+      "char": "今",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 2,
+      "char": "全",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 3,
+      "char": "会",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 4,
+      "char": "合",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 5,
+      "char": "个",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 6,
+      "char": "从",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 7,
+      "char": "令",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 8,
+      "char": "命",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 9,
+      "char": "拿",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 10,
+      "char": "众",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 11,
+      "char": "认",
+      "stepOffset": 1,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "右边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 12,
+      "char": "冷",
+      "stepOffset": 1,
+      "key": "W",
+      "rootID": "wb98.ren",
+      "rootGlyph": "人",
+      "positionPhrase": "右上",
+      "schedulable": true
+    },
+    {
+      "carrierID": 13,
+      "char": "太",
+      "stepOffset": 0,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "主体",
+      "schedulable": true
+    },
+    {
+      "carrierID": 14,
+      "char": "达",
+      "stepOffset": 0,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "里面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 15,
+      "char": "天",
+      "stepOffset": 1,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "下面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 16,
+      "char": "因",
+      "stepOffset": 1,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "里面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 17,
+      "char": "知",
+      "stepOffset": 1,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "左下",
+      "schedulable": true
+    },
+    {
+      "carrierID": 18,
+      "char": "尖",
+      "stepOffset": 1,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "下面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 19,
+      "char": "头",
+      "stepOffset": 1,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "下边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 20,
+      "char": "关",
+      "stepOffset": 1,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "下面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 21,
+      "char": "送",
+      "stepOffset": 1,
+      "key": "D",
+      "rootID": "wb98.da",
+      "rootGlyph": "大",
+      "positionPhrase": "里面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 22,
+      "char": "明",
+      "stepOffset": 0,
+      "key": "J",
+      "rootID": "wb98.ri",
+      "rootGlyph": "日",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 23,
+      "char": "昨",
+      "stepOffset": 0,
+      "key": "J",
+      "rootID": "wb98.ri",
+      "rootGlyph": "日",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 24,
+      "char": "时",
+      "stepOffset": 0,
+      "key": "J",
+      "rootID": "wb98.ri",
+      "rootGlyph": "日",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 25,
+      "char": "旧",
+      "stepOffset": 1,
+      "key": "J",
+      "rootID": "wb98.ri",
+      "rootGlyph": "日",
+      "positionPhrase": "右边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 26,
+      "char": "间",
+      "stepOffset": 1,
+      "key": "J",
+      "rootID": "wb98.ri",
+      "rootGlyph": "日",
+      "positionPhrase": "里面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 27,
+      "char": "河",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 28,
+      "char": "法",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 29,
+      "char": "流",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 30,
+      "char": "海",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 31,
+      "char": "江",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 32,
+      "char": "汉",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 33,
+      "char": "没",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 34,
+      "char": "洗",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 35,
+      "char": "沙",
+      "stepOffset": 0,
+      "key": "I",
+      "rootID": "wb98.shui3",
+      "rootGlyph": "氵",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 36,
+      "char": "好",
+      "stepOffset": 0,
+      "key": "V",
+      "rootID": "wb98.nv",
+      "rootGlyph": "女",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 37,
+      "char": "妈",
+      "stepOffset": 0,
+      "key": "V",
+      "rootID": "wb98.nv",
+      "rootGlyph": "女",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 38,
+      "char": "她",
+      "stepOffset": 0,
+      "key": "V",
+      "rootID": "wb98.nv",
+      "rootGlyph": "女",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 39,
+      "char": "如",
+      "stepOffset": 0,
+      "key": "V",
+      "rootID": "wb98.nv",
+      "rootGlyph": "女",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 40,
+      "char": "始",
+      "stepOffset": 0,
+      "key": "V",
+      "rootID": "wb98.nv",
+      "rootGlyph": "女",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 41,
+      "char": "安",
+      "stepOffset": 1,
+      "key": "V",
+      "rootID": "wb98.nv",
+      "rootGlyph": "女",
+      "positionPhrase": "下面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 42,
+      "char": "林",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 43,
+      "char": "本",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "主体",
+      "schedulable": true
+    },
+    {
+      "carrierID": 44,
+      "char": "术",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "主体",
+      "schedulable": true
+    },
+    {
+      "carrierID": 45,
+      "char": "权",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 46,
+      "char": "村",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 47,
+      "char": "校",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 48,
+      "char": "样",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 49,
+      "char": "李",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 50,
+      "char": "想",
+      "stepOffset": 0,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "左上",
+      "schedulable": true
+    },
+    {
+      "carrierID": 51,
+      "char": "困",
+      "stepOffset": 1,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "里面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 52,
+      "char": "休",
+      "stepOffset": 1,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "右边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 53,
+      "char": "体",
+      "stepOffset": 1,
+      "key": "S",
+      "rootID": "wb98.mu",
+      "rootGlyph": "木",
+      "positionPhrase": "右边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 54,
+      "char": "中",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "主体",
+      "schedulable": true
+    },
+    {
+      "carrierID": 55,
+      "char": "只",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 56,
+      "char": "吃",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 57,
+      "char": "唱",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 58,
+      "char": "听",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 59,
+      "char": "叫",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 60,
+      "char": "吗",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 61,
+      "char": "跟",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 62,
+      "char": "另",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 63,
+      "char": "号",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "上面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 64,
+      "char": "呢",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 65,
+      "char": "哪",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 66,
+      "char": "路",
+      "stepOffset": 0,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 67,
+      "char": "名",
+      "stepOffset": 1,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "下面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 68,
+      "char": "和",
+      "stepOffset": 1,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "右边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 39,
+      "char": "如",
+      "stepOffset": 1,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "右边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 69,
+      "char": "问",
+      "stepOffset": 1,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "里面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 70,
+      "char": "部",
+      "stepOffset": 1,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "左下",
+      "schedulable": true
+    },
+    {
+      "carrierID": 71,
+      "char": "识",
+      "stepOffset": 1,
+      "key": "K",
+      "rootID": "wb98.kou",
+      "rootGlyph": "口",
+      "positionPhrase": "右边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 72,
+      "char": "朋",
+      "stepOffset": 0,
+      "key": "E",
+      "rootID": "wb98.yue",
+      "rootGlyph": "月",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 73,
+      "char": "服",
+      "stepOffset": 0,
+      "key": "E",
+      "rootID": "wb98.yue",
+      "rootGlyph": "月",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 74,
+      "char": "胜",
+      "stepOffset": 0,
+      "key": "E",
+      "rootID": "wb98.yue",
+      "rootGlyph": "月",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 75,
+      "char": "肚",
+      "stepOffset": 0,
+      "key": "E",
+      "rootID": "wb98.yue",
+      "rootGlyph": "月",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 76,
+      "char": "胖",
+      "stepOffset": 0,
+      "key": "E",
+      "rootID": "wb98.yue",
+      "rootGlyph": "月",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 22,
+      "char": "明",
+      "stepOffset": 1,
+      "key": "E",
+      "rootID": "wb98.yue",
+      "rootGlyph": "月",
+      "positionPhrase": "右边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 77,
+      "char": "有",
+      "stepOffset": 1,
+      "key": "E",
+      "rootID": "wb98.yue",
+      "rootGlyph": "月",
+      "positionPhrase": "下面",
+      "schedulable": true
+    },
+    {
+      "carrierID": 78,
+      "char": "说",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 79,
+      "char": "请",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 80,
+      "char": "话",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 81,
+      "char": "让",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 82,
+      "char": "该",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 83,
+      "char": "许",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 11,
+      "char": "认",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 84,
+      "char": "记",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 85,
+      "char": "语",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 71,
+      "char": "识",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 86,
+      "char": "计",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 87,
+      "char": "论",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 88,
+      "char": "议",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 89,
+      "char": "设",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 90,
+      "char": "读",
+      "stepOffset": 0,
+      "key": "Y",
+      "rootID": "wb98.yan",
+      "rootGlyph": "讠",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 91,
+      "char": "快",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 92,
+      "char": "性",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 93,
+      "char": "惊",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 94,
+      "char": "怕",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 95,
+      "char": "怪",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 96,
+      "char": "忙",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 97,
+      "char": "慢",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 98,
+      "char": "情",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 99,
+      "char": "恨",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 100,
+      "char": "懂",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 101,
+      "char": "惜",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 102,
+      "char": "忆",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 103,
+      "char": "惯",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 104,
+      "char": "忧",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 105,
+      "char": "恼",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 106,
+      "char": "悦",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 107,
+      "char": "怀",
+      "stepOffset": 0,
+      "key": "N",
+      "rootID": "wb98.xin",
+      "rootGlyph": "忄",
+      "positionPhrase": "左边",
+      "schedulable": true
+    },
+    {
+      "carrierID": 1,
+      "char": "今",
+      "stepOffset": 1,
+      "key": "Y",
+      "rootID": "wb98.dian",
+      "rootGlyph": "丶",
+      "positionPhrase": "中间一点",
+      "schedulable": false
+    },
+    {
+      "carrierID": 15,
+      "char": "天",
+      "stepOffset": 0,
+      "key": "G",
+      "rootID": "wb98.yi",
+      "rootGlyph": "一",
+      "positionPhrase": "上面一横",
+      "schedulable": false
+    },
+    {
+      "carrierID": 108,
+      "char": "我",
+      "stepOffset": 0,
+      "key": "T",
+      "rootID": "wb98.pie",
+      "rootGlyph": "丿",
+      "positionPhrase": "首笔撇",
+      "schedulable": false
+    },
+    {
+      "carrierID": 108,
+      "char": "我",
+      "stepOffset": 1,
+      "key": "R",
+      "rootID": "wb98.tishou",
+      "rootGlyph": "扌",
+      "positionPhrase": "左侧提手",
+      "schedulable": false
+    },
+    {
+      "carrierID": 108,
+      "char": "我",
+      "stepOffset": 2,
+      "key": "N",
+      "rootID": "wb98.xiegou",
+      "rootGlyph": "㇂",
+      "positionPhrase": "右侧斜钩",
+      "schedulable": false
+    },
+    {
+      "carrierID": 108,
+      "char": "我",
+      "stepOffset": 3,
+      "key": "Y",
+      "rootID": "wb98.dian",
+      "rootGlyph": "丶",
+      "positionPhrase": "末笔点",
+      "schedulable": false
+    },
+    {
+      "carrierID": 109,
+      "char": "找",
+      "stepOffset": 0,
+      "key": "R",
+      "rootID": "wb98.tishou",
+      "rootGlyph": "扌",
+      "positionPhrase": "左边",
+      "schedulable": false
+    },
+    {
+      "carrierID": 109,
+      "char": "找",
+      "stepOffset": 1,
+      "key": "A",
+      "rootID": "wb98.ge",
+      "rootGlyph": "戈",
+      "positionPhrase": "右边",
+      "schedulable": false
+    },
+    {
+      "carrierID": 110,
+      "char": "们",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren_side",
+      "rootGlyph": "亻",
+      "positionPhrase": "左边",
+      "schedulable": false
+    },
+    {
+      "carrierID": 110,
+      "char": "们",
+      "stepOffset": 1,
+      "key": "U",
+      "rootID": "wb98.men",
+      "rootGlyph": "门",
+      "positionPhrase": "右边",
+      "schedulable": false
+    },
+    {
+      "carrierID": 69,
+      "char": "问",
+      "stepOffset": 0,
+      "key": "U",
+      "rootID": "wb98.men",
+      "rootGlyph": "门",
+      "positionPhrase": "外框",
+      "schedulable": false
+    },
+    {
+      "carrierID": 26,
+      "char": "间",
+      "stepOffset": 0,
+      "key": "U",
+      "rootID": "wb98.men",
+      "rootGlyph": "门",
+      "positionPhrase": "外框",
+      "schedulable": false
+    },
+    {
+      "carrierID": 111,
+      "char": "闻",
+      "stepOffset": 0,
+      "key": "U",
+      "rootID": "wb98.men",
+      "rootGlyph": "门",
+      "positionPhrase": "外框",
+      "schedulable": false
+    },
+    {
+      "carrierID": 111,
+      "char": "闻",
+      "stepOffset": 1,
+      "key": "B",
+      "rootID": "wb98.er",
+      "rootGlyph": "耳",
+      "positionPhrase": "里面",
+      "schedulable": false
+    },
+    {
+      "carrierID": 112,
+      "char": "他",
+      "stepOffset": 0,
+      "key": "W",
+      "rootID": "wb98.ren_side",
+      "rootGlyph": "亻",
+      "positionPhrase": "左边",
+      "schedulable": false
+    },
+    {
+      "carrierID": 112,
+      "char": "他",
+      "stepOffset": 1,
+      "key": "B",
+      "rootID": "wb98.ye",
+      "rootGlyph": "也",
+      "positionPhrase": "右边",
+      "schedulable": false
+    },
+    {
+      "carrierID": 113,
+      "char": "地",
+      "stepOffset": 0,
+      "key": "F",
+      "rootID": "wb98.tu",
+      "rootGlyph": "土",
+      "positionPhrase": "左边",
+      "schedulable": false
+    },
+    {
+      "carrierID": 113,
+      "char": "地",
+      "stepOffset": 1,
+      "key": "B",
+      "rootID": "wb98.ye",
+      "rootGlyph": "也",
+      "positionPhrase": "右边",
+      "schedulable": false
+    },
+    {
+      "carrierID": 114,
+      "char": "立",
+      "stepOffset": 0,
+      "key": "U",
+      "rootID": "wb98.li",
+      "rootGlyph": "立",
+      "positionPhrase": "键名字",
+      "schedulable": false
+    }
+  ]
+}

@@ -1,0 +1,386 @@
+import AppKit
+import SwiftUI
+import ZiguEngine
+import ZiguUI
+
+@main
+struct ZiguSandboxApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    private let viewModel = SandboxViewModel()
+
+    var body: some Scene {
+        WindowGroup("字骨 · Zigu Sandbox") {
+            SandboxContentView(viewModel: viewModel, engine: viewModel.engine)
+                .frame(minWidth: 740, minHeight: 540)
+        }
+        .windowResizability(.contentSize)
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+final class SandboxViewModel: ObservableObject {
+    let engine: ZiguEngine
+    let explorerModel = WubiExplorerModel()
+
+    @Published var committedText: String = ""
+    @Published var statusBanner: String = "默认永远收起 · Tab / ↓ / 查字 统一展开拆字卡 · 点卡片内「跟打」手动练手 · Space 上屏"
+    @Published var showWubiMap: Bool = false
+    @Published var showExplorer: Bool = false
+
+    private var keyMonitor: Any?
+
+    let quickSamples: [(label: String, pinyin: String)] = [
+        ("我们", "women"),
+        ("问题", "wenti"),
+        ("他们", "tamen"),
+        ("今天天气真好", "jintiantianqizhenhao"),
+        ("找一下", "zhaoyixia"),
+        ("输入法", "shurufa")
+    ]
+
+    init() {
+        let store = LearningStore.defaultStore(profile: "sandbox")
+        let loaded = (try? ZiguEngine.loadBundledDefault(learningStore: store))
+            ?? ZiguEngine(
+                dataset: WubiSchemaDataset(schemaName: "98版五笔", version: "empty", entries: []),
+                learningStore: store
+            )
+        self.engine = loaded
+    }
+
+    func openWubiMap() {
+        showWubiMap = true
+    }
+
+    func openExplorer() {
+        engine.reloadBookmarks()
+        showExplorer = true
+    }
+
+    func clearAll() {
+        committedText = ""
+        engine.cancelComposition()
+    }
+
+    func injectSample(_ pinyin: String) {
+        engine.cancelComposition()
+        for ch in pinyin {
+            engine.handleLetter(ch)
+        }
+    }
+
+    func installKeyMonitor() {
+        removeKeyMonitor()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+
+            if self.showExplorer {
+                if event.keyCode == 53 {
+                    self.showExplorer = false
+                    return nil
+                }
+                return event
+            }
+
+            if self.showWubiMap {
+                if event.keyCode == 53 {
+                    self.showWubiMap = false
+                    return nil
+                }
+                return event
+            }
+
+            if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
+                return event
+            }
+            return self.handleKeyEvent(event) ? nil : event
+        }
+    }
+
+    func removeKeyMonitor() {
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+
+    func handleAction(_ action: EngineAction) {
+        switch action {
+        case .committed(let text, let practiced):
+            committedText.append(text)
+            if practiced {
+                statusBanner = "已整句上屏「\(text)」— 跟打记录已保存"
+            } else {
+                statusBanner = "已上屏「\(text)」— 按 Tab / ↓ 可展开拆字卡"
+            }
+        case .partialCommitted(let text):
+            committedText.append(text)
+            statusBanner = "已分段上屏「\(text)」，继续选择剩余拼音"
+        case .updated, .ignored:
+            break
+        }
+    }
+
+    private func handleKeyEvent(_ event: NSEvent) -> Bool {
+        let isChunkPractice: Bool = {
+            if case .chunkPractice = engine.mode { return true }
+            return false
+        }()
+
+        switch event.keyCode {
+        case 48: // Tab: 统一展开/收起拆字卡（若已手动进入跟打态则退出）
+            let action = engine.handleTabToggleCard()
+            if action != .ignored {
+                statusBanner = engine.isCardExpanded
+                    ? "已展开拆字卡：可切字查看拆解，点卡片内「跟打」才进入五笔输入态"
+                    : "已收起拆字卡，回到拼音浏览"
+                return true
+            }
+            return false
+
+        case 53: // Esc
+            return engine.handleEscape() != .ignored
+
+        case 51: // Backspace
+            if engine.handleBackspace() != .ignored {
+                return true
+            }
+            if !committedText.isEmpty {
+                committedText.removeLast()
+                return true
+            }
+            return false
+
+        case 123: // Left Arrow
+            guard !isChunkPractice else { return true }
+            return engine.moveSelection(delta: -1) != .ignored
+
+        case 124: // Right Arrow
+            guard !isChunkPractice else { return true }
+            return engine.moveSelection(delta: 1) != .ignored
+
+        case 125: // Down Arrow: 练块时切换迷你键盘；浏览态展开查字卡
+            let action = isChunkPractice ? engine.requestHintStep() : engine.setCardExpanded(true)
+            return action != .ignored
+
+        case 126: // Up Arrow: 退出练块 / 收起查字卡
+            return engine.setCardExpanded(false) != .ignored
+
+        case 44: // '/' or '?'
+            guard !isChunkPractice, !engine.candidateItems.isEmpty else { return isChunkPractice }
+            return engine.toggleCardExpanded() != .ignored
+
+        case 43, 27, 116: // ',', '-', PageUp: 上一页候选（与 ZiguIME 对齐）
+            guard !engine.buffer.isEmpty, case .pinyin = engine.mode else { return false }
+            return engine.previousPage() != .ignored
+
+        case 47, 24, 121: // '.', '=', PageDown: 下一页候选（与 ZiguIME 对齐）
+            guard !engine.buffer.isEmpty, case .pinyin = engine.mode else { return false }
+            return engine.nextPage() != .ignored
+
+        case 29: // '0': 非练块态拆字卡展开时重播动效（与 ZiguIME 对齐）
+            if !isChunkPractice, !engine.buffer.isEmpty, engine.isCardExpanded {
+                engine.replayBreakdownAnimation()
+                return true
+            }
+            return false
+
+        case 33: // '[' previous char in phrase
+            if !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true {
+                return engine.moveFocusedChar(delta: -1) != .ignored
+            }
+            return false
+
+        case 30: // ']' next char in phrase
+            if !isChunkPractice, engine.isCardExpanded, engine.selectedCandidateItem?.isMultiChar == true {
+                return engine.moveFocusedChar(delta: 1) != .ignored
+            }
+            return false
+
+        case 49, 36: // Space / Return
+            if !engine.buffer.isEmpty {
+                handleAction(engine.commitSelected())
+                return true
+            }
+            if event.keyCode == 49 {
+                committedText.append(" ")
+                return true
+            }
+            return false
+
+        default:
+            guard let chars = event.charactersIgnoringModifiers, chars.count == 1, let ch = chars.first else {
+                return false
+            }
+            if ch.isASCII && ch.isLetter {
+                handleAction(engine.handleLetter(ch))
+                return true
+            }
+            if let digit = Int(String(ch)), digit >= 1, digit <= ZiguEngine.pageSize, !engine.candidateItems.isEmpty {
+                if case .pinyin = engine.mode {
+                    handleAction(engine.commitCandidateOnCurrentPage(at: digit - 1))
+                    return true
+                }
+            }
+            return false
+        }
+    }
+}
+
+struct SandboxContentView: View {
+    @ObservedObject var viewModel: SandboxViewModel
+    @ObservedObject var engine: ZiguEngine
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            headerBar
+            quickSampleBar
+            editorSurface
+
+            if !engine.buffer.isEmpty {
+                CandidatePanelView(
+                    engine: engine,
+                    onSelectCandidate: { index in
+                        viewModel.handleAction(engine.commitCandidate(at: index))
+                    },
+                    onOpenMap: {
+                        viewModel.openWubiMap()
+                    }
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            Spacer(minLength: 0)
+            footerStatus
+        }
+        .padding(20)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .animation(.spring(response: 0.22, dampingFraction: 0.86), value: engine.buffer.isEmpty)
+        .sheet(isPresented: $viewModel.showWubiMap) {
+            WubiMapSheetView {
+                viewModel.showWubiMap = false
+            }
+        }
+        .sheet(isPresented: $viewModel.showExplorer) {
+            WubiExplorerView(engine: engine, model: viewModel.explorerModel) {
+                viewModel.showExplorer = false
+            }
+        }
+        .onAppear { viewModel.installKeyMonitor() }
+        .onDisappear { viewModel.removeKeyMonitor() }
+    }
+
+    private var headerBar: some View {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text("字骨 · Zigu")
+                        .font(.system(size: 19, weight: .bold))
+                    Text("v1.2 真实拆字 + 探索器")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+                }
+                Text("输入法只留经审核的可信提示，想懂「为什么这么拆」请打开拆字探索器")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+
+            Toggle("伴随提示", isOn: $engine.showCompanionHint)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
+
+            Button("拆字探索器") {
+                viewModel.openExplorer()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+
+            Button("五区地图") {
+                viewModel.openWubiMap()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Button("清空") {
+                viewModel.clearAll()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+
+    private var quickSampleBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Text("试打整句：")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+
+                ForEach(viewModel.quickSamples, id: \.pinyin) { sample in
+                    Button(sample.label) {
+                        viewModel.injectSample(sample.pinyin)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var editorSurface: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? "直接敲一句拼音（如 jintiantianqizhenhao），按 Tab 展开拆字卡、按 Space 整句上屏…" : viewModel.committedText)
+                .font(.system(size: 19))
+                .foregroundStyle(viewModel.committedText.isEmpty && engine.buffer.isEmpty ? Color.secondary.opacity(0.5) : Color.primary)
+
+            if !engine.buffer.isEmpty {
+                Text(engine.formattedPreedit)
+                    .font(.system(size: 19, weight: .medium, design: .monospaced))
+                    .underline(true, color: .accentColor)
+                    .foregroundStyle(Color.accentColor)
+            }
+
+            Rectangle()
+                .fill(Color.accentColor)
+                .frame(width: 2, height: 21)
+                .opacity(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: .textBackgroundColor))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+        )
+    }
+
+    private var footerStatus: some View {
+        let coreRootIDs = Set(engine.teachingCatalog.roots.map(\.rootID))
+        let taughtCount = engine.learningHistory.radicals.filter { coreRootIDs.contains($0.key) && $0.value.isTaught }.count
+        let totalCoreRoots = engine.teachingCatalog.roots.count
+        let completedChunks = engine.learningHistory.chunks.values.filter { $0.completed > 0 }.count
+
+        return HStack {
+            Text(viewModel.statusBanner)
+                .font(.system(size: 11.5))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text("已学核心根：\(taughtCount)/\(totalCoreRoots) · 已练词块：\(completedChunks)")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(taughtCount > 0 || completedChunks > 0 ? .green : .secondary)
+        }
+    }
+}

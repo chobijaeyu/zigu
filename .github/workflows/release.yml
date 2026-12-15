@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish Zigu.app (macOS arm64)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Swift version
+        run: swift --version
+
+      - name: Run test suite
+        run: swift test
+
+      - name: Build ZiguIME (Release)
+        run: swift build -c release --product ZiguIME
+
+      - name: Package Zigu.app
+        id: package
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="dev-${GITHUB_SHA::7}"
+          fi
+
+          BIN_DIR="$(swift build -c release --show-bin-path)"
+          BIN_PATH="${BIN_DIR}/ZiguIME"
+          RES_BUNDLE="${BIN_DIR}/zigu_ZiguEngine.bundle"
+
+          if [[ ! -x "${BIN_PATH}" ]]; then
+            echo "Error: Could not locate built ZiguIME binary at ${BIN_PATH}" >&2
+            exit 1
+          fi
+
+          rm -rf dist
+          APP_DIR="dist/Zigu.app"
+          mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"
+
+          cp "${BIN_PATH}" "${APP_DIR}/Contents/MacOS/ZiguIME"
+          cp "Sources/ZiguIME/Info.plist" "${APP_DIR}/Contents/Info.plist"
+          if [[ -d "${RES_BUNDLE}" ]]; then
+            cp -R "${RES_BUNDLE}" "${APP_DIR}/Contents/Resources/"
+          fi
+
+          codesign --force --deep --sign - "${APP_DIR}"
+
+          ZIP_NAME="Zigu-${TAG}-macOS-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "dist/${ZIP_NAME}"
+          (cd dist && shasum -a 256 "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
+
+          echo "zip_path=dist/${ZIP_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "sha_path=dist/${ZIP_NAME}.sha256" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zigu-${{ steps.package.outputs.tag }}-macOS-arm64
+          path: |
+            ${{ steps.package.outputs.zip_path }}
+            ${{ steps.package.outputs.sha_path }}
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ${{ steps.package.outputs.zip_path }}
+            ${{ steps.package.outputs.sha_path }}
+          body: |
+            ## 安装说明（macOS 14+ · Apple Silicon）
+
+            1. 下载下方 `Zigu-${{ steps.package.outputs.tag }}-macOS-arm64.zip` 并解压得到 `Zigu.app`。
+            2. 将 `Zigu.app` 复制到 `~/Library/Input Methods/` 目录（如遇系统提示未公证，可在终端执行 `xattr -dr com.apple.quarantine ~/Library/Input\ Methods/Zigu.app`）。
+            3. 打开「系统设置 → 键盘 → 输入法 → 编辑… → + → 中文，简体」，添加「字骨」即可使用。
