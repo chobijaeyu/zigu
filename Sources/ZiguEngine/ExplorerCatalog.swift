@@ -215,30 +215,76 @@ public final class ExplorerBookmarkStore: @unchecked Sendable {
         saveLocked(chars)
     }
 
-    /// 原子读-改-写切换收藏状态，避免 IME 与 Sandbox 跨进程操作时用旧快照覆盖彼此。
+    /// 按显式意图添加或移除收藏，并经由跨进程文件协调完成读-改-写，避免双窗口依次取消把已移除项反向加回。
+    @discardableResult
+    public func setBookmarked(_ char: String, bookmarked: Bool) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return coordinateReadModifyWriteLocked { chars in
+            if bookmarked {
+                if !chars.contains(char) {
+                    chars.insert(char, at: 0)
+                }
+            } else {
+                chars.removeAll { $0 == char }
+            }
+        }
+    }
+
+    /// 原子读-改-写切换收藏状态（保留兼容接口；跨窗口 UI 推荐优先使用显式 `setBookmarked(_:bookmarked:)`）。
     @discardableResult
     public func toggle(_ char: String) -> [String] {
         lock.lock()
         defer { lock.unlock() }
-        var chars = loadLocked()
-        if let idx = chars.firstIndex(of: char) {
-            chars.remove(at: idx)
-        } else {
-            chars.insert(char, at: 0)
+        return coordinateReadModifyWriteLocked { chars in
+            if let idx = chars.firstIndex(of: char) {
+                chars.remove(at: idx)
+            } else {
+                chars.insert(char, at: 0)
+            }
         }
-        saveLocked(chars)
-        return chars
+    }
+
+    private func coordinateReadModifyWriteLocked(_ mutate: (inout [String]) -> Void) -> [String] {
+        guard let url = fileURL else {
+            mutate(&memoryChars)
+            return memoryChars
+        }
+        let dir = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        var updated: [String] = []
+        var coordError: NSError?
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(writingItemAt: url, options: .forMerging, error: &coordError) { coordinatedURL in
+            var chars = Self.readDisk(at: coordinatedURL)
+            mutate(&chars)
+            Self.writeDisk(chars, to: coordinatedURL)
+            updated = chars
+        }
+        if coordError != nil {
+            var chars = Self.readDisk(at: url)
+            mutate(&chars)
+            Self.writeDisk(chars, to: url)
+            updated = chars
+        }
+        return updated
     }
 
     private func loadLocked() -> [String] {
         guard let url = fileURL else {
             return memoryChars
         }
-        guard let data = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode([String].self, from: data) else {
-            return []
+        var result: [String] = []
+        var coordError: NSError?
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordError) { coordinatedURL in
+            result = Self.readDisk(at: coordinatedURL)
         }
-        return decoded
+        if coordError != nil {
+            result = Self.readDisk(at: url)
+        }
+        return result
     }
 
     private func saveLocked(_ chars: [String]) {
@@ -248,6 +294,25 @@ public final class ExplorerBookmarkStore: @unchecked Sendable {
         }
         let dir = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var coordError: NSError?
+        let coordinator = NSFileCoordinator()
+        coordinator.coordinate(writingItemAt: url, options: .forReplacing, error: &coordError) { coordinatedURL in
+            Self.writeDisk(chars, to: coordinatedURL)
+        }
+        if coordError != nil {
+            Self.writeDisk(chars, to: url)
+        }
+    }
+
+    private static func readDisk(at url: URL) -> [String] {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([String].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    private static func writeDisk(_ chars: [String], to url: URL) {
         guard let data = try? JSONEncoder().encode(chars) else { return }
         try? data.write(to: url, options: .atomic)
     }

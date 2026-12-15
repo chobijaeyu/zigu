@@ -20,15 +20,15 @@ func bundledDatasetLoadsAndMatchesProjectName() throws {
     #expect(engine.lookupCandidates(query: "gu").contains { $0.text == "骨" })
 }
 
-@Test("超过 4 码的易忘字携带跳过部件说明，且默认保持拆字卡收起")
+@Test("超过 4 码的非冲突易忘字携带跳过部件说明，且默认保持拆字卡收起")
 func skippedComponentsForTrickyCharactersStayCollapsedByDefault() throws {
     let engine = try ZiguEngine.loadBundledDefault()
 
-    for ch in "ying" { engine.handleLetter(ch) }
-    let ying = engine.entry(for: "赢")
-    #expect(ying?.char == "赢")
-    #expect(ying?.wubiFull == "ynky")
-    #expect(ying?.skipped.map(\.glyph) == ["月", "贝", "几"])
+    for ch in "gan" { engine.handleLetter(ch) }
+    let gan = engine.entry(for: "尴")
+    #expect(gan?.char == "尴")
+    #expect(gan?.wubiFull == "dnjl")
+    #expect(gan?.skipped.map(\.glyph) == ["𠂉", "丶"])
     #expect(engine.isCardExpanded == false)
 }
 
@@ -124,9 +124,9 @@ func fullTSVDictionaryLoadsAndPreservesCuratedEntries() throws {
     #expect(guo?.char == "国")
     #expect(guo?.wubiFull == "lgyi")
 
-    let ying = engine.entry(for: "赢")
-    #expect(ying?.char == "赢")
-    #expect(ying?.skipped.map(\.glyph) == ["月", "贝", "几"])
+    let du = engine.entry(for: "读")
+    #expect(du?.char == "读")
+    #expect(du?.skipped.map(\.glyph) == ["丶丶"])
 
     let jiu = engine.entry(for: "旧")
     #expect(jiu?.wubiFull == "hjg")
@@ -1006,4 +1006,119 @@ func p106To07MigrationSafetyAndMixedSpanFocus() throws {
     corruptStore.saveImmediately()
     let rawAfterCorrupt = try String(contentsOf: tempURL, encoding: .utf8)
     #expect(rawAfterCorrupt == corruptPayload)
+}
+
+@Test("增量复审阻断回归：高频多音字默认页可达、学习账本2000并发零丢失、迁移三条绕过封堵、冲突字与单字尾与显式收藏")
+func postAuditBlockersAndEdgeCasesRegression() throws {
+    let engine = try ZiguEngine.loadBundledDefault()
+
+    // 1. P1-02：默认 limit=70 下 di->地、huan->还、jiao->觉 稳居首页前 10，同时保持高频首选不退化
+    let diDefault = engine.lookupCandidates(query: "di")
+    #expect(diDefault.first?.text == "第")
+    #expect(diDefault.prefix(10).contains { $0.text == "地" })
+
+    let huanDefault = engine.lookupCandidates(query: "huan")
+    #expect(huanDefault.prefix(10).contains { $0.text == "还" })
+
+    let jiaoDefault = engine.lookupCandidates(query: "jiao")
+    #expect(jiaoDefault.prefix(10).contains { $0.text == "觉" })
+
+    // 2. LearningStore 2,000 次并发自增压测：内存与磁盘均零丢失
+    let stressURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-stress-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: stressURL) }
+    let stressStore = LearningStore(fileURL: stressURL)
+    DispatchQueue.concurrentPerform(iterations: 2_000) { _ in
+        stressStore.mutate { $0.completeCommitCount += 1 }
+    }
+    #expect(stressStore.snapshot().completeCommitCount == 2_000)
+    stressStore.saveImmediately()
+    #expect(stressStore.load().completeCommitCount == 2_000)
+
+    // 3. v1 -> v2 迁移保护三条绕过路径全部封堵
+    let guardURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-guard-\(UUID().uuidString).json")
+    let guardBackupURL = guardURL.appendingPathExtension("v1.bak")
+    defer {
+        try? FileManager.default.removeItem(at: guardURL)
+        try? FileManager.default.removeItem(at: guardBackupURL)
+    }
+
+    let v99Payload = """
+    {"schemaVersion":99,"completeCommitCount":999,"practiceEntriesCount":0,"recentPracticedChunks":[],"globallyExposedChars":[],"radicals":{},"chunks":{}}
+    """
+    // (a) 全新 Store 未先 load() 直接带参保存，不得覆盖 v99
+    try Data(v99Payload.utf8).write(to: guardURL)
+    let freshStore = LearningStore(fileURL: guardURL)
+    freshStore.saveImmediately(LearningHistory())
+    freshStore.scheduleSave(LearningHistory())
+    Thread.sleep(forTimeInterval: 0.22)
+    #expect((try String(contentsOf: guardURL, encoding: .utf8)).contains("\"schemaVersion\":99"))
+
+    // (b) 已有挂起异步写任务时外部换入 v99 再 load()，旧任务必须作废不得覆盖 v99
+    try? FileManager.default.removeItem(at: guardURL)
+    let pendingStore = LearningStore(fileURL: guardURL)
+    pendingStore.mutate { $0.completeCommitCount = 1 }
+    try Data(v99Payload.utf8).write(to: guardURL)
+    _ = pendingStore.load()
+    Thread.sleep(forTimeInterval: 0.25)
+    #expect((try String(contentsOf: guardURL, encoding: .utf8)).contains("\"schemaVersion\":99"))
+
+    // (c) .v1.bak 路径被目录占用时，不得放行覆盖原 v1 文件
+    let v1Payload = """
+    {"schemaVersion":1,"completeCommitCount":77,"practiceEntriesCount":0,"recentPracticedChunks":[],"globallyExposedChars":[],"radicals":{},"chunks":{}}
+    """
+    try Data(v1Payload.utf8).write(to: guardURL)
+    try FileManager.default.createDirectory(at: guardBackupURL, withIntermediateDirectories: true)
+    let dirBlockedStore = LearningStore(fileURL: guardURL)
+    _ = dirBlockedStore.load()
+    dirBlockedStore.mutate { $0.completeCommitCount = 1 }
+    dirBlockedStore.saveImmediately()
+    #expect((try String(contentsOf: guardURL, encoding: .utf8)).contains("\"schemaVersion\":1"))
+
+    // 4. P1-06A：冲突字「赢」不得进入单字跟打且清除冲突解释
+    let ying = engine.entry(for: "赢")
+    #expect(ying?.isVerified == false)
+    #expect(ying?.skipped.isEmpty == true)
+    #expect(ying?.ruleSummary.contains("亡口月贝凡") == false)
+    for ch in "ynky" { engine.handleLetter(ch) }
+    #expect(engine.selectedCandidateItem?.text == "赢")
+    _ = engine.togglePracticeMode()
+    #expect(engine.mode == .pinyin)
+
+    // 5. P2 混合词块单字尾边界：nihaoya 点击「呀」清空旧推荐计划，点回「你」恢复「你好」
+    engine.cancelComposition()
+    for ch in "nihaoya" { engine.handleLetter(ch) }
+    if engine.selectedCandidateItem?.text == "你好呀" {
+        #expect(engine.selectFocusedChar(at: 2) == .updated)
+        #expect(engine.highlightedEntry?.char == "呀")
+        #expect(engine.recommendedChunkPlan == nil)
+        #expect(engine.selectFocusedChar(at: 0) == .updated)
+        #expect(engine.recommendedChunkPlan?.chunkText == "你好")
+    }
+
+    // 6. P2 收藏夹双窗口显式意图：两窗口同时显示已收藏「甲」，依次取消后最终保持未收藏
+    let bmURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-bm-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: bmURL) }
+    let bmStoreA = ExplorerBookmarkStore(fileURL: bmURL)
+    let bmStoreB = ExplorerBookmarkStore(fileURL: bmURL)
+    bmStoreA.save(["甲"])
+    let winA = ZiguEngine(lexicon: engine.lexicon, bookmarkStore: bmStoreA)
+    let winB = ZiguEngine(lexicon: engine.lexicon, bookmarkStore: bmStoreB)
+    #expect(winA.isBookmarked("甲") == true)
+    #expect(winB.isBookmarked("甲") == true)
+    winA.toggleBookmark(for: "甲")
+    winB.toggleBookmark(for: "甲")
+    #expect(bmStoreA.load().contains("甲") == false)
+
+    // 7. P1-04：fangansheji 高亮部分前缀候选「方案」[6] 时，预编辑显示 fang'an'she'ji
+    engine.cancelComposition()
+    for ch in "fangansheji" { engine.handleLetter(ch) }
+    if let fanganIdx = engine.candidateItems.firstIndex(where: { $0.text == "方案" && $0.consumedInputLength == 6 }) {
+        engine.moveSelection(delta: fanganIdx)
+        #expect(engine.formattedPreedit == "fang'an'she'ji")
+    } else {
+        Issue.record("Expected prefix candidate 「方案」[6] for fangansheji")
+    }
 }
