@@ -1121,4 +1121,34 @@ func postAuditBlockersAndEdgeCasesRegression() throws {
     } else {
         Issue.record("Expected prefix candidate 「方案」[6] for fangansheji")
     }
+
+    // 8. 5db3604 P1 回归：进入「今天」跟打后 150ms 内敲首键 W（persist: false）不得作废已排队的异步落盘
+    let practicePersistURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-practice-persist-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: practicePersistURL) }
+    let practiceStore = LearningStore(fileURL: practicePersistURL)
+    let practiceEngine = ZiguEngine(lexicon: engine.lexicon, learningStore: practiceStore)
+    for ch in "jintian" { practiceEngine.handleLetter(ch) }
+    #expect(practiceEngine.togglePracticeMode() == .updated)
+    #expect(practiceEngine.handleLetter("w") == .updated)
+    Thread.sleep(forTimeInterval: 0.35)
+    let persistedMidPractice = LearningStore(fileURL: practicePersistURL).load()
+    #expect(persistedMidPractice.practiceEntriesCount == 1)
+    #expect(persistedMidPractice.radicals["wb98.ren"]?.isTaught == true)
+
+    // 9. 零字节 .v1.bak 文件不得放行覆盖原 v1 文件
+    let zeroBakURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("zigu-zerobak-\(UUID().uuidString).json")
+    let zeroBakBackupURL = zeroBakURL.appendingPathExtension("v1.bak")
+    defer {
+        try? FileManager.default.removeItem(at: zeroBakURL)
+        try? FileManager.default.removeItem(at: zeroBakBackupURL)
+    }
+    try Data(v1Payload.utf8).write(to: zeroBakURL)
+    try Data().write(to: zeroBakBackupURL)
+    let zeroBakStore = LearningStore(fileURL: zeroBakURL)
+    _ = zeroBakStore.load()
+    zeroBakStore.mutate { $0.completeCommitCount = 1 }
+    zeroBakStore.saveImmediately()
+    #expect((try String(contentsOf: zeroBakURL, encoding: .utf8)).contains("\"schemaVersion\":1"))
 }

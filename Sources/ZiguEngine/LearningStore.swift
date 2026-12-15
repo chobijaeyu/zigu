@@ -59,8 +59,8 @@ public final class LearningStore: @unchecked Sendable {
         var current = ensureLoadedLocked()
         body(&current)
         cachedHistory = current
-        revision &+= 1
         if persist && !persistenceBlocked {
+            revision &+= 1
             enqueueSaveLocked(history: current, revision: revision)
         }
         stateLock.unlock()
@@ -154,9 +154,10 @@ public final class LearningStore: @unchecked Sendable {
             guard let self else { return }
             self.stateLock.lock()
             let shouldWrite = !self.persistenceBlocked && self.revision == targetRevision
+            let latest = self.cachedHistory ?? history
             self.stateLock.unlock()
             guard shouldWrite else { return }
-            Self.writeAtomically(history, to: fileURL)
+            Self.writeAtomically(latest, to: fileURL)
         }
         pendingSave = work
         ioQueue.asyncAfter(deadline: .now() + 0.15, execute: work)
@@ -198,6 +199,13 @@ public final class LearningStore: @unchecked Sendable {
             if fm.fileExists(atPath: backupURL.path, isDirectory: &isDir) {
                 if isDir.boolValue {
                     // 备份路径被目录占用，无法确认原文件已备份：禁止覆盖升级
+                    persistenceBlocked = true
+                    return history
+                }
+                guard let backupData = try? Data(contentsOf: backupURL),
+                      !backupData.isEmpty,
+                      (try? JSONDecoder().decode(LearningHistory.self, from: backupData)) != nil else {
+                    // 已有备份文件为空或损坏，无法确认原文件已安全备份：禁止覆盖升级
                     persistenceBlocked = true
                     return history
                 }
